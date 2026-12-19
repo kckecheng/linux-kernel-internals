@@ -64,7 +64,9 @@ FORBIDDEN_RES = [
     re.compile(r"\bi386\b", re.IGNORECASE),
     re.compile(r"\bprotected\s+mode\b", re.IGNORECASE),
     re.compile(r"\bPAE\b", re.IGNORECASE),
-    re.compile(r"\bARM\b", re.IGNORECASE),
+    # Case-sensitive: the lowercase verb "arm" ("arm the timer") is ordinary
+    # English, not a reference to the ARM architecture.
+    re.compile(r"\bARM\b"),
     re.compile(r"\bRISC-V\b", re.IGNORECASE),
     re.compile(r"\bPowerPC\b", re.IGNORECASE),
 ]
@@ -137,7 +139,10 @@ def blockquote_spans(records):
             if not candidate.startswith(">"):
                 break
             content = candidate[1:].lstrip()
-            if not content or content.startswith("**"):
+            # Only a blank '>' line or a new labelled note starts a new
+            # paragraph.  A wrapped line beginning with other bold text (e.g.
+            # '> **EEVDF** replaced CFS, and i386 is gone') stays in this span.
+            if not content or content.startswith(("**Then and now:**", "**Since 6.18:**")):
                 break
             last = i
             i += 1
