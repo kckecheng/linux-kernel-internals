@@ -1,0 +1,188 @@
+[
+  {
+    "number": 1,
+    "file": "01-architecture-overview.md",
+    "title": "Architecture overview",
+    "part": "I — Foundations"
+  },
+  {
+    "number": 2,
+    "file": "02-x86-64-hardware-foundations.md",
+    "title": "x86-64 hardware foundations",
+    "part": "I — Foundations"
+  },
+  {
+    "number": 3,
+    "file": "03-boot-and-initialization.md",
+    "title": "Boot and initialization",
+    "part": "I — Foundations"
+  },
+  {
+    "number": 4,
+    "file": "04-processes-and-threads.md",
+    "title": "Processes and threads",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 5,
+    "file": "05-scheduling.md",
+    "title": "Scheduling",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 6,
+    "file": "06-system-calls-and-entry.md",
+    "title": "System calls and entry",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 7,
+    "file": "07-signals.md",
+    "title": "Signals",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 8,
+    "file": "08-interprocess-communication.md",
+    "title": "Interprocess communication",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 9,
+    "file": "09-program-execution.md",
+    "title": "Program execution",
+    "part": "II — Processes and execution"
+  },
+  {
+    "number": 10,
+    "file": "10-interrupts-and-exceptions.md",
+    "title": "Interrupts and exceptions",
+    "part": "III — Interrupts, time, concurrency"
+  },
+  {
+    "number": 11,
+    "file": "11-time-and-timers.md",
+    "title": "Time and timers",
+    "part": "III — Interrupts, time, concurrency"
+  },
+  {
+    "number": 12,
+    "file": "12-synchronization.md",
+    "title": "Synchronization",
+    "part": "III — Interrupts, time, concurrency"
+  },
+  {
+    "number": 13,
+    "file": "13-physical-memory.md",
+    "title": "Physical memory management",
+    "part": "IV — Memory"
+  },
+  {
+    "number": 14,
+    "file": "14-slab-and-object-allocators.md",
+    "title": "Slab and object allocators",
+    "part": "IV — Memory"
+  },
+  {
+    "number": 15,
+    "file": "15-process-address-space.md",
+    "title": "Process address space",
+    "part": "IV — Memory"
+  },
+  {
+    "number": 16,
+    "file": "16-reclaim-and-swap.md",
+    "title": "Reclaim and swap",
+    "part": "IV — Memory"
+  },
+  {
+    "number": 17,
+    "file": "17-numa-and-memory-policy.md",
+    "title": "NUMA and memory policy",
+    "part": "IV — Memory"
+  },
+  {
+    "number": 18,
+    "file": "18-virtual-filesystem.md",
+    "title": "Virtual filesystem",
+    "part": "V — Filesystems and storage"
+  },
+  {
+    "number": 19,
+    "file": "19-page-cache-and-writeback.md",
+    "title": "Page cache and writeback",
+    "part": "V — Filesystems and storage"
+  },
+  {
+    "number": 20,
+    "file": "20-block-layer.md",
+    "title": "Block layer",
+    "part": "V — Filesystems and storage"
+  },
+  {
+    "number": 21,
+    "file": "21-filesystems.md",
+    "title": "Filesystems",
+    "part": "V — Filesystems and storage"
+  },
+  {
+    "number": 22,
+    "file": "22-file-io-and-io-uring.md",
+    "title": "File I/O and io_uring",
+    "part": "V — Filesystems and storage"
+  },
+  {
+    "number": 23,
+    "file": "23-device-model-and-drivers.md",
+    "title": "Device model and drivers",
+    "part": "VI — Devices and drivers"
+  },
+  {
+    "number": 24,
+    "file": "24-char-and-block-drivers.md",
+    "title": "Character and block drivers",
+    "part": "VI — Devices and drivers"
+  },
+  {
+    "number": 25,
+    "file": "25-iommu-and-dma.md",
+    "title": "IOMMU and DMA",
+    "part": "VI — Devices and drivers"
+  },
+  {
+    "number": 26,
+    "file": "26-namespaces-and-cgroups.md",
+    "title": "Namespaces and cgroups",
+    "part": "VII — Isolation and security"
+  },
+  {
+    "number": 27,
+    "file": "27-security-and-hardening.md",
+    "title": "Security and hardening",
+    "part": "VII — Isolation and security"
+  },
+  {
+    "number": 28,
+    "file": "28-tracing-and-observability.md",
+    "title": "Tracing and observability",
+    "part": "VIII — Observability and modern subsystems"
+  },
+  {
+    "number": 29,
+    "file": "29-virtualization.md",
+    "title": "Virtualization",
+    "part": "VIII — Observability and modern subsystems"
+  },
+  {
+    "number": 30,
+    "file": "30-modules-and-livepatch.md",
+    "title": "Modules and livepatch",
+    "part": "VIII — Observability and modern subsystems"
+  },
+  {
+    "number": 31,
+    "file": "31-kernel-development-and-rust.md",
+    "title": "Kernel development and Rust",
+    "part": "VIII — Observability and modern subsystems"
+  }
+]

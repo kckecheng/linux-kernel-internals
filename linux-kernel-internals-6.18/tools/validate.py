@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Validator for the Linux 6.18 internals book.
+
+Usage:
+    python tools/validate.py <chapter.md>
+    python tools/validate.py --fixture <file.md>
+    python tools/validate.py --all
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+# Fixed by the plan: the verified kernel source tree is the authority for
+# source paths and symbol names.
+KERNEL_ROOT = Path("D:/UTLK/linux-6.18")
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+OUTPUT_ROOT = SCRIPT_DIR.parent
+MANIFEST_PATH = SCRIPT_DIR / "chapters.json"
+
+STAMP = "Validated against: Linux 6.18.x (x86_64)"
+
+WORD_MIN = 10000
+WORD_MAX = 15000
+TOTAL_MIN = 300000
+TOTAL_MAX = 600000
+
+# Chapters that must carry a "> **Since 6.18:**" blockquote paragraph.
+DURABILITY_NUMBERS = {5, 16, 22, 28, 31}
+DURABILITY_PREFIXES = {"05", "16", "22", "28", "31"}
+
+# Keyword -> acceptable backticked CONFIG_* tokens.  Copied verbatim from the
+# Shared Chapter Procedure; a single unrelated CONFIG_* token cannot satisfy a
+# keyword's requirement.
+CONFIG_MAP = [
+    (re.compile(r"\bMGLRU\b"), ("CONFIG_LRU_GEN",)),
+    (re.compile(r"\bDAMON\b"), ("CONFIG_DAMON",)),
+    (re.compile(r"\bio_uring\b"), ("CONFIG_IO_URING",)),
+    (re.compile(r"\beBPF\b"), ("CONFIG_BPF",)),
+    (re.compile(r"\bBPF\b"), ("CONFIG_BPF",)),
+    (re.compile(r"\bKVM\b"), ("CONFIG_KVM",)),
+    (re.compile(r"\bPREEMPT_RT\b"), ("CONFIG_PREEMPT_RT",)),
+    (re.compile(r"\bXFS\b"), ("CONFIG_XFS_FS",)),
+    (re.compile(r"\bbtrfs\b"), ("CONFIG_BTRFS_FS",)),
+    (re.compile(r"\boverlayfs\b"), ("CONFIG_OVERLAY_FS",)),
+    (re.compile(r"\bCET\b"), ("CONFIG_X86_USER_SHADOW_STACK", "CONFIG_X86_CET")),
+    (re.compile(r"\bshadow\s+stack\b"), ("CONFIG_X86_USER_SHADOW_STACK", "CONFIG_X86_CET")),
+    (re.compile(r"\bKASAN\b"), ("CONFIG_KASAN",)),
+    (re.compile(r"\bRust\b"), ("CONFIG_RUST",)),
+]
+
+CONFIG_STATE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:absent|not\s+set|enabled|disabled|=y|=m)(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+
+# Non-x86_64 terms.  A whole consecutive "> **Then and now:**" paragraph is
+# the exception unit, not a single line.
+FORBIDDEN_RES = [
+    re.compile(r"\bi386\b", re.IGNORECASE),
+    re.compile(r"\bprotected\s+mode\b", re.IGNORECASE),
+    re.compile(r"\bPAE\b", re.IGNORECASE),
+    re.compile(r"\bARM\b", re.IGNORECASE),
+    re.compile(r"\bRISC-V\b", re.IGNORECASE),
+    re.compile(r"\bPowerPC\b", re.IGNORECASE),
+]
+
+# Only these literal obsolete mechanisms are gated.  "tasklet" is deliberately
+# NOT gated: tasklets are live in 6.18.
+OBSOLETE_RES = [
+    re.compile(r"\bexecution\s+domains\b", re.IGNORECASE),
+    re.compile(r"\bO\s*\(\s*1\s*\)\s+scheduler\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:ext2|ext3)\s*(?:/\s*ext3)?\s+(?:as|was|is|were|became|had\s+been)\s+"
+        r"(?:the\s+)?default(?:\s+(?:file\s*system|filesystem))?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bdefault\s+(?:file\s*system|filesystem)\s+"
+        r"(?:is|was|were|became|=|:)?\s*(?:ext2|ext3)\b",
+        re.IGNORECASE,
+    ),
+]
+
+INLINE_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)]+)\)")
+SOURCE_EXT = (".c", ".h", ".S", ".rst")
+STRUCT_TOKEN_RE = re.compile(r"^struct\s+([A-Za-z_][A-Za-z0-9_]*)$")
+FUNC_TOKEN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)$")
+
+_SYMBOL_CACHE = None
+
+
+def load_manifest():
+    with MANIFEST_PATH.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def line_records(text):
+    """Return (text, start_offset, end_offset) for every line."""
+    records = []
+    offset = 0
+    for raw in text.splitlines(keepends=True):
+        records.append((raw.rstrip("\r\n"), offset, offset + len(raw)))
+        offset += len(raw)
+    return records
+
+
+def blockquote_spans(records):
+    """Map labelled blockquote paragraphs to their full character spans.
+
+    Consecutive '>' lines form one paragraph; a blank '>' line or a new bold
+    label starts a new paragraph.  The whole span is the exception unit.
+    """
+    spans = {"then": [], "since": []}
+    i = 0
+    while i < len(records):
+        stripped = records[i][0].lstrip()
+        if not stripped.startswith(">"):
+            i += 1
+            continue
+        first = stripped[1:].lstrip()
+        kind = None
+        if first.startswith("**Then and now:**"):
+            kind = "then"
+        elif first.startswith("**Since 6.18:**"):
+            kind = "since"
+        start = records[i][1]
+        last = i
+        i += 1
+        while i < len(records):
+            candidate = records[i][0].lstrip()
+            if not candidate.startswith(">"):
+                break
+            content = candidate[1:].lstrip()
+            if not content or content.startswith("**"):
+                break
+            last = i
+            i += 1
+        if kind:
+            spans[kind].append((start, records[last][2]))
+    return spans
+
+
+def inside(pos, spans):
+    return any(start <= pos < end for start, end in spans)
+
+
+def get_symbol_index():
+    """Build a one-per-process index of 'struct NAME' and 'name()' tokens."""
+    global _SYMBOL_CACHE
+    if _SYMBOL_CACHE is not None:
+        return _SYMBOL_CACHE
+    structs = set()
+    funcs = set()
+    struct_re = re.compile(rb"\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)")
+    func_re = re.compile(rb"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+    for dirpath, _dirnames, filenames in os.walk(str(KERNEL_ROOT)):
+        for name in filenames:
+            if not name.endswith((".c", ".h", ".S")):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                continue
+            structs.update(match.group(1) for match in struct_re.finditer(data))
+            funcs.update(match.group(1) for match in func_re.finditer(data))
+    _SYMBOL_CACHE = (structs, funcs)
+    return _SYMBOL_CACHE
+
+
+def link_targets(text):
+    targets = []
+    for match in LINK_RE.finditer(text):
+        raw = match.group(1).strip()
+        if not raw:
+            continue
+        target = raw.split()[0].lstrip("<").rstrip(">")
+        if target.lower().endswith(".md") and "://" not in target and not target.startswith("mailto:"):
+            targets.append(target)
+    return targets
+
+
+def mermaid_fence_count(records):
+    opened = 0
+    closed = 0
+    in_fence = False
+    is_mermaid = False
+    for record in records:
+        stripped = record[0].strip()
+        if not in_fence:
+            if stripped.startswith("```"):
+                in_fence = True
+                is_mermaid = stripped.startswith("```mermaid")
+                if is_mermaid:
+                    opened += 1
+        elif stripped.startswith("```"):
+            in_fence = False
+            if is_mermaid:
+                closed += 1
+    return opened, closed, in_fence
+
+
+def needs_durability(chapter):
+    if chapter is None:
+        return False
+    filename = chapter.get("file", "")
+    return (
+        chapter.get("number") in DURABILITY_NUMBERS
+        or filename[:2] in DURABILITY_PREFIXES
+    )
+
+
+def validate_chapter(path, manifest, fixture=False):
+    """Return (list_of_reasons, counts) for one chapter document."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    records = line_records(text)
+    spans = blockquote_spans(records)
+    reasons = []
+    counts = {"words": len(text.split()), "mermaid": 0, "links": 0, "paths": 0, "symbols": 0}
+
+    stamps = {record[0].strip() for record in records}
+    if STAMP not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % STAMP)
+
+    if not fixture and not (WORD_MIN <= counts["words"] <= WORD_MAX):
+        reasons.append(
+            "words: count %d outside %d-%d" % (counts["words"], WORD_MIN, WORD_MAX)
+        )
+
+    opened, closed, still_open = mermaid_fence_count(records)
+    counts["mermaid"] = opened
+    if opened == 0 or opened != closed or still_open:
+        reasons.append(
+            "mermaid: expected at least one balanced ```mermaid block "
+            "(open=%d, closed=%d)" % (opened, closed)
+        )
+
+    manifest_files = {entry["file"] for entry in manifest}
+    bad_links = []
+    for target in link_targets(text):
+        counts["links"] += 1
+        name = os.path.basename(target.split("#", 1)[0])
+        if name not in manifest_files:
+            bad_links.append(target)
+    if bad_links:
+        reasons.append("links: target(s) not in manifest: %s" % ", ".join(sorted(set(bad_links))))
+
+    bad_paths = []
+    bad_symbols = []
+    tokens = [match.group(1) for match in INLINE_RE.finditer(text)]
+    path_tokens = []
+    symbol_tokens = []
+    for token in tokens:
+        stripped = token.strip()
+        if "/" in stripped and stripped.endswith(SOURCE_EXT):
+            path_tokens.append(stripped)
+        if STRUCT_TOKEN_RE.match(stripped) or FUNC_TOKEN_RE.match(stripped):
+            symbol_tokens.append(stripped)
+
+    for token in path_tokens:
+        counts["paths"] += 1
+        if not (KERNEL_ROOT / token).exists():
+            bad_paths.append(token)
+    if bad_paths:
+        reasons.append("paths: not found in kernel tree: %s" % ", ".join(sorted(set(bad_paths))))
+
+    if symbol_tokens:
+        structs, funcs = get_symbol_index()
+        for token in symbol_tokens:
+            counts["symbols"] += 1
+            match = STRUCT_TOKEN_RE.match(token)
+            if match:
+                found = match.group(1).encode("ascii") in structs
+            else:
+                found = FUNC_TOKEN_RE.match(token).group(1).encode("ascii") in funcs
+            if not found:
+                bad_symbols.append(token)
+    if bad_symbols:
+        reasons.append("symbols: unresolved: %s" % ", ".join(sorted(set(bad_symbols))))
+
+    forbidden_hits = []
+    for regex in FORBIDDEN_RES:
+        for match in regex.finditer(text):
+            if not inside(match.start(), spans["then"]):
+                forbidden_hits.append(match.group(0))
+    if forbidden_hits:
+        reasons.append("forbidden term: %s" % ", ".join(sorted(set(forbidden_hits))))
+
+    obsolete_hits = []
+    for regex in OBSOLETE_RES:
+        for match in regex.finditer(text):
+            if not inside(match.start(), spans["then"]):
+                obsolete_hits.append(match.group(0))
+    if obsolete_hits:
+        reasons.append("obsolete mechanism: %s" % ", ".join(sorted(set(obsolete_hits))))
+
+    lines = text.splitlines()
+    config_failures = []
+    for keyword_re, symbols in CONFIG_MAP:
+        if not keyword_re.search(text):
+            continue
+        satisfied = False
+        for symbol in symbols:
+            token = "`%s`" % symbol
+            if token not in text:
+                continue
+            for index, line in enumerate(lines):
+                if token not in line:
+                    continue
+                window = line
+                if index + 1 < len(lines):
+                    window += "\n" + lines[index + 1]
+                if CONFIG_STATE_RE.search(window):
+                    satisfied = True
+                    break
+            if satisfied:
+                break
+        if not satisfied:
+            config_failures.append(
+                "%s -> %s" % (keyword_re.pattern, " or ".join(symbols))
+            )
+    if config_failures:
+        reasons.append(
+            "config label: missing backticked symbol with x86_64_defconfig default state: %s"
+            % "; ".join(config_failures)
+        )
+
+    if not fixture:
+        chapter = next((entry for entry in manifest if entry["file"] == path.name), None)
+        if needs_durability(chapter) and not spans["since"]:
+            reasons.append("durability: missing '> **Since 6.18:**' blockquote paragraph")
+
+    return reasons, counts
+
+
+def check_readme(path, manifest_files):
+    if not path.is_file():
+        return ["README.md: file missing"]
+    text = path.read_text(encoding="utf-8", errors="replace")
+    reasons = []
+    stamps = {line.strip() for line in text.splitlines()}
+    if STAMP not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % STAMP)
+    targets = set()
+    for target in link_targets(text):
+        targets.add(os.path.basename(target.split("#", 1)[0]))
+    missing = [name for name in manifest_files if name not in targets]
+    if missing:
+        reasons.append("links: README.md missing link(s) to: %s" % ", ".join(missing))
+    return reasons
+
+
+def format_pass(name, counts):
+    return "PASS %s words=%d mermaid=%d links=%d paths=%d symbols=%d" % (
+        name,
+        counts["words"],
+        counts["mermaid"],
+        counts["links"],
+        counts["paths"],
+        counts["symbols"],
+    )
+
+
+def print_fail(name, reasons):
+    print("FAIL %s" % name)
+    for reason in reasons:
+        print("  %s" % reason)
+
+
+def run_all(manifest):
+    manifest_files = [entry["file"] for entry in manifest]
+    failures = []
+    total_words = 0
+
+    for entry in manifest:
+        name = entry["file"]
+        path = OUTPUT_ROOT / name
+        if not path.is_file():
+            failures.append((name, ["chapter file missing: %s" % name]))
+            continue
+        reasons, counts = validate_chapter(path, manifest, fixture=False)
+        total_words += counts["words"]
+        if reasons:
+            failures.append((name, reasons))
+        else:
+            print(format_pass(name, counts))
+
+    readme_reasons = check_readme(OUTPUT_ROOT / "README.md", manifest_files)
+    if readme_reasons:
+        failures.append(("README.md", readme_reasons))
+    else:
+        print("PASS README.md")
+
+    stray = sorted(
+        path.name
+        for path in OUTPUT_ROOT.glob("*.md")
+        if path.name != "README.md" and path.name not in manifest_files
+    )
+    if stray:
+        failures.append(("--all", ["stray chapter file(s) in output root: %s" % ", ".join(stray)]))
+
+    if not (TOTAL_MIN <= total_words <= TOTAL_MAX):
+        failures.append(
+            ("--all", ["chapter word total %d outside %d-%d" % (total_words, TOTAL_MIN, TOTAL_MAX)])
+        )
+
+    for name, reasons in failures:
+        print_fail(name, reasons)
+    if failures:
+        return 1
+
+    print("PASS --all chapters=%d words=%d" % (len(manifest), total_words))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fixture", metavar="FILE", help="validate a fixture (words/durability relaxed)")
+    mode.add_argument("--all", action="store_true", help="validate all manifest chapters and README")
+    parser.add_argument("chapter", nargs="?", help="chapter file to validate")
+    args = parser.parse_args(argv)
+
+    manifest = load_manifest()
+
+    if args.all:
+        return run_all(manifest)
+
+    target = args.fixture if args.fixture is not None else args.chapter
+    if not target:
+        parser.error("provide a chapter file, --fixture FILE, or --all")
+
+    path = Path(target)
+    if not path.is_file():
+        print_fail(target, ["file not found: %s" % target])
+        return 1
+
+    reasons, counts = validate_chapter(path, manifest, fixture=args.fixture is not None)
+    if reasons:
+        print_fail(target, reasons)
+        return 1
+    print(format_pass(target, counts))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
