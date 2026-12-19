@@ -120,7 +120,7 @@ The structures in `include/linux/mm_types.h` — `struct folio`, `struct page`, 
 
 ### 1.4.6 `fs/`
 
-`fs/` contains the virtual filesystem and the filesystems. The VFS core lives in files such as `fs/namei.c` (pathname lookup), `fs/namespace.c` (mounts), `fs/dcache.c` (the dentry cache), and `fs/inode.c` (inode lifecycle). `include/linux/fs.h` defines `struct inode`, `struct dentry`, `struct file`, `struct super_block`, and `struct address_space`, the five objects around which the VFS is organized. Chapter 18 owns the VFS and chapter 19 owns the page cache; both cite these definitions.
+`fs/` contains the virtual filesystem and the filesystems. The VFS core lives in files such as `fs/namei.c` (pathname lookup), `fs/namespace.c` (mounts), `fs/dcache.c` (the dentry cache), and `fs/inode.c` (inode lifecycle). `include/linux/fs.h` defines `struct inode`, `struct file`, `struct super_block`, and `struct address_space`, and `include/linux/dcache.h` defines `struct dentry` — the five objects around which the VFS is organized. Chapter 18 owns the VFS and chapter 19 owns the page cache; both cite these definitions.
 
 Individual filesystems are subdirectories. `fs/ext4/super.c` contains the ext4 superblock fill routine `ext4_fill_super`; the corresponding functions for other filesystems live in `fs/xfs/xfs_super.c`, `fs/btrfs/super.c`, `fs/fuse/inode.c`, and `fs/overlayfs/super.c`. Chapter 21 compares them. `fs/binfmt_elf.c` implements ELF loading and belongs to chapter 9 rather than to the filesystem chapter, because executable loading is a process mechanism that happens to use VFS objects.
 
@@ -148,7 +148,7 @@ The `include/` tree deserves a closer look because it encodes an API contract th
 
 Architecture-specific headers live under `arch/x86/include/`. The `asm/` subdirectory contains headers that architecture-neutral code refers to as `<asm/...>`. When a neutral file includes such a header, the build resolves it to the x86_64 version. This is the mechanism by which largely neutral code acquires architecture-specific behavior: the neutral code calls a function or uses a macro whose definition is supplied by the architecture. It also explains why this book names the x86_64 definition whenever it matters — the neutral header alone does not tell you what the machine does.
 
-Several headers are worth naming now because they are cited repeatedly. `include/linux/sched.h` defines `struct task_struct` and the scheduling entities. `include/linux/mm_types.h` defines `struct folio`, `struct page`, `struct mm_struct`, and `struct vm_area_struct`. `include/linux/fs.h` defines the VFS objects. `include/linux/interrupt.h` declares the interrupt and tasklet interfaces. `include/linux/skbuff.h` defines `struct sk_buff`. `include/linux/cgroup-defs.h` and `include/linux/bpf_verifier.h` define the cgroup and verifier state owned by chapters 26 and 28. A reader who keeps these paths handy will find that most of this book's structure references resolve to one of them.
+Several headers are worth naming now because they are cited repeatedly. `include/linux/sched.h` defines `struct task_struct` and the scheduling entities. `include/linux/mm_types.h` defines `struct folio`, `struct page`, `struct mm_struct`, and `struct vm_area_struct`. `include/linux/fs.h` defines the inode, file, superblock, and address-space objects, and `include/linux/dcache.h` defines `struct dentry`. `include/linux/interrupt.h` declares the interrupt and tasklet interfaces. `include/linux/skbuff.h` defines `struct sk_buff`. `include/linux/cgroup-defs.h` and `include/linux/bpf_verifier.h` define the cgroup and verifier state owned by chapters 26 and 28. A reader who keeps these paths handy will find that most of this book's structure references resolve to one of them.
 
 The `lib/` directory contains generic helpers that are not tied to a subsystem: string operations, bitmaps, radix and xarray structures, and error-correcting tables. `scripts/` contains the configuration and build tooling that consumes `Kconfig` and generates headers. `usr/` contains the machinery that builds the initial RAM filesystem. `certs/` holds signing keys used by the module-verification path described in chapter 30. `rust/` holds the Rust support crate and bindings described in chapter 31. None of these directories implements a runtime subsystem on its own, but each supports one.
 
@@ -283,11 +283,11 @@ The relationship is one-to-many: a single `struct mm_struct` owns a set of VMAs,
 
 ### 1.6.5 The five VFS objects
 
-`include/linux/fs.h` defines the objects that connect the filesystem layers:
+`include/linux/fs.h` and `include/linux/dcache.h` define the objects that connect the filesystem layers:
 
 - `struct super_block` — a mounted filesystem instance, with fields such as `s_dev`, `s_type`, `s_op`, `s_root`, and `s_flags`.
 - `struct inode` — a filesystem object, with `i_ino`, `i_mode`, `i_size`, `i_sb`, `i_mapping`, `i_op`, and `i_fop`.
-- `struct dentry` — a directory entry caching a name-to-inode lookup, with `d_name`, `d_inode`, `d_parent`, `d_sb`, and `d_op`.
+- `struct dentry` — defined in `include/linux/dcache.h`; a directory entry caching a name-to-inode lookup, with `d_name`, `d_inode`, `d_parent`, `d_sb`, and `d_op`.
 - `struct file` — an open file description, with `f_path`, `f_inode`, `f_op`, `f_pos`, and `f_flags`.
 - `struct address_space` — the mapping between an inode's pages and its backing store, which is the bridge from the VFS to the page cache.
 
@@ -482,7 +482,7 @@ A single example ties the map together. Consider a process calling `read()` on a
 
 The process executes the libc `read` wrapper, which issues the `syscall` instruction. Entry code in `arch/x86/entry/entry_64.S` saves registers into `struct pt_regs`, and `do_syscall_64` in `arch/x86/entry/syscall_64.c` dispatches through `arch/x86/entry/syscalls/syscall_64.tbl` to the `read` handler. Chapter 6 owns this part.
 
-The VFS handler resolves the file descriptor to a `struct file` and calls the file's `read` method. Pathname resolution and the dentry cache live in `fs/namei.c` and `fs/dcache.c`; the object definitions live in `include/linux/fs.h`. Chapter 18 owns this part. Because the file is regular and the data is not cached, the method reaches the page-cache path in `mm/filemap.c` via `filemap_read`. Chapter 19 owns this part.
+The VFS handler resolves the file descriptor to a `struct file` and calls the file's `read` method. Pathname resolution and the dentry cache live in `fs/namei.c` and `fs/dcache.c`; the object definitions live in `include/linux/fs.h` and `include/linux/dcache.h`. Chapter 18 owns this part. Because the file is regular and the data is not cached, the method reaches the page-cache path in `mm/filemap.c` via `filemap_read`. Chapter 19 owns this part.
 
 The page cache determines that the needed folio is not resident. It allocates a folio through the allocation path in `mm/page_alloc.c` — `get_page_from_freelist` on the fast path — and submits I/O through `submit_bio`. Chapter 13 owns allocation and chapter 20 owns the block path that follows `submit_bio` into `block/blk-mq.c` and eventually into a driver registered through the interfaces described in chapter 24.
 
