@@ -531,3 +531,38 @@ Read the foundations in order. Chapters 1 through 3 fix the map, the hardware, a
 When a chapter names a structure, open the cited source file and read the definition before continuing. The descriptions in this book are written to prepare that reading, not to replace it. When a chapter names a function, follow it in the cited file to see the actual call sites; the book describes the path, but the source shows the conditions and the edge cases. When a chapter labels a feature with a `CONFIG_*` symbol and a default state, check the table in Section 1.5 to see whether the behavior being described is the default or requires a different build.
 
 The stamp at the top of each chapter is a promise about provenance. If you are reading this book against a different kernel version, treat the stamp as the boundary of what was verified. The mechanisms described here are the mechanisms of 6.18.x on x86_64, and the source tree at `D:/UTLK/linux-6.18` is the authority for every name in them.
+
+## 1.16 The conceptual spine
+
+Section 1.10 answers the question "which chapter explains which mechanism?" A reader also needs a shorter answer to a different question: "which ideas does the whole book assume, and where is each one defined once?" This section provides that answer. The book is organized around eight invariants, operating-system-level facts that hold no matter how the 6.18 kernel happens to implement them. Each invariant has exactly one owner chapter, where it is defined and implemented in full, and a set of consumer chapters, which state only the minimum fact they need and link to the owner. The registry in `tools/concepts.json` is the canonical source of this mapping; the table below is its book-facing presentation, with the owner and consumer values reproduced verbatim from that registry.
+
+| ID | Invariant | Owner chapter | Consumers |
+| --- | --- | --- | --- |
+| C1 | Privilege separates user execution from kernel execution; the syscall boundary is the controlled crossing | 06-system-calls-and-entry.md | 02-x86-64-hardware-foundations.md, 03-boot-and-initialization.md, 04-processes-and-threads.md, 07-signals.md, 22-file-io-and-io-uring.md, 27-security-and-hardening.md |
+| C2 | A process is an address space plus execution contexts; threads share the address space but have separate register and stack state | 04-processes-and-threads.md | 03-boot-and-initialization.md, 05-scheduling.md, 07-signals.md, 09-program-execution.md, 15-process-address-space.md, 26-namespaces-and-cgroups.md |
+| C3 | CPUs are shared by time; scheduling policy decides which runnable context advances and on which CPU | 05-scheduling.md | 04-processes-and-threads.md, 10-interrupts-and-exceptions.md, 11-time-and-timers.md, 12-synchronization.md, 26-namespaces-and-cgroups.md |
+| C4 | Virtual memory gives each address space an authoritative description of valid intervals; hardware translation is a lazily repaired projection of it | 15-process-address-space.md | 02-x86-64-hardware-foundations.md, 04-processes-and-threads.md, 09-program-execution.md, 13-physical-memory.md, 14-slab-and-object-allocators.md, 16-reclaim-and-swap.md, 19-page-cache-and-writeback.md, 25-iommu-and-dma.md |
+| C5 | Asynchronous hardware and software events interrupt the current context; deferred work separates urgent from late work | 10-interrupts-and-exceptions.md | 02-x86-64-hardware-foundations.md, 06-system-calls-and-entry.md, 11-time-and-timers.md, 12-synchronization.md, 20-block-layer.md, 28-tracing-and-observability.md |
+| C6 | Concurrent contexts need ordering rules; locks, atomics, and memory barriers make shared state predictable | 12-synchronization.md | 04-processes-and-threads.md, 05-scheduling.md, 10-interrupts-and-exceptions.md, 13-physical-memory.md, 19-page-cache-and-writeback.md, 22-file-io-and-io-uring.md, 28-tracing-and-observability.md |
+| C7 | The file abstraction turns devices into named byte streams; caching and writeback reconcile speed with persistence | 18-virtual-filesystem.md | 19-page-cache-and-writeback.md, 20-block-layer.md, 21-filesystems.md, 22-file-io-and-io-uring.md, 23-device-model-and-drivers.md, 24-char-and-block-drivers.md |
+| C8 | Kernel primitives partition and account resources; namespaces and cgroups turn those primitives into isolation | 26-namespaces-and-cgroups.md | 04-processes-and-threads.md, 06-system-calls-and-entry.md, 15-process-address-space.md, 27-security-and-hardening.md, 29-virtualization.md |
+
+Stated at the operating-system level, before any 6.18 mechanism, the eight invariants mean the following.
+
+**C1 — Privilege and the controlled crossing.** An operating system must keep untrusted user programs away from privileged kernel state while still giving them a way to request kernel services. The invariant is that this request path is one explicit, hardware-mediated boundary rather than a matter of convention, so every service request can be checked at a single choke point.
+
+**C2 — Address spaces and execution contexts.** At the operating-system level a process is a protected address space together with one or more execution contexts running inside it. Threads share that address space but each carries its own register set and stack, which is what makes them independently schedulable while remaining a single memory-protection domain.
+
+**C3 — Time-sharing the CPUs.** Processors are a finite resource divided among runnable contexts over time. The operating system must decide which context advances on which processor, and that decision is a policy distinct from the mechanism that switches one context for another.
+
+**C4 — The authoritative address-space description.** An address space must have a single authoritative description of which intervals are valid and what each one means. Hardware translation is only a cached projection of that description, repaired on demand whenever the projection and the description disagree.
+
+**C5 — Events and deferred work.** Hardware and software events arrive without waiting for the current context to finish. The operating system must interrupt that context to handle urgent work immediately and defer less urgent work to a later, safer point.
+
+**C6 — Ordering under concurrency.** When several contexts touch shared state, the operating system must supply ordering rules that make the outcome predictable. Locks, atomics, and memory barriers are the means by which those rules are stated and enforced.
+
+**C7 — The file abstraction and persistence.** The operating system presents storage and devices as named byte streams so that one interface serves many different backing stores. Caching and writeback reconcile the speed of that interface with the durability of the device underneath it.
+
+**C8 — Partitioning and isolation.** The operating system must partition and account for resources so that workloads can be separated and held to limits. Namespaces and cgroups turn the kernel's existing resource primitives into that isolation and accounting.
+
+Read the table as an index, not as a second pass through the material. When a chapter states a borrowed invariant, it gives the minimum fact required, marks the point with a concept anchor, and links to the owner chapter for the full treatment; the owner chapter in turn carries a concept-owner marker stating the invariant at this same operating-system level before descending into 6.18 mechanisms. That convention is what keeps a fact about privilege, address spaces, or ordering written exactly once even though it is relied on almost everywhere. The invariant titles, owner chapters, and consumer lists in this table are the ones recorded in the registry, so the table and the markers scattered through the book cannot silently drift apart.

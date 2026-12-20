@@ -69,6 +69,10 @@ This book covers the Linux 6.18.x LTS kernel on the x86_64 architecture only. De
 
 The chapters follow a bottom-up path: start with the foundations and hardware background, then move through processes, concurrency, memory, storage, and devices before reaching isolation, observability, and modern subsystems. Each chapter stands on its own, so you can also jump directly to a topic of interest and use the cross-references to fill in context.
 
+## Conceptual spine
+
+[The conceptual spine](01-architecture-overview.md#116-the-conceptual-spine) — the eight operating-system invariants the book assumes, with the one chapter that owns each and the chapters that consume it.
+
 ## Validation
 
 Run the whole-book validator from the repository root:
