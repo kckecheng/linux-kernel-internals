@@ -451,7 +451,7 @@ The following table records every config symbol mentioned in this chapter with i
 | `CONFIG_MEMORY_HOTREMOVE` | `mm/Kconfig` | not set | depends on `CONFIG_MEMORY_HOTPLUG`; no default at line 551; absent from defconfig |
 | `CONFIG_DEFERRED_STRUCT_PAGE_INIT` | `mm/Kconfig` | not set | bool with no default at line 1060; absent from defconfig |
 | `CONFIG_ZONE_DEVICE` | `mm/Kconfig` | not set | bool with no default at line 1127; absent from defconfig |
-| CONFIG_MEMORY_ISOLATION | mm/Kconfig | not set | bool with no default at line 459; selected only by CONFIG_MEMORY_HOTPLUG (line 485) and CONFIG_CMA (line 962), both not set; absent from defconfig |
+| `CONFIG_MEMORY_ISOLATION` | `mm/Kconfig` | not set | bool with no default at line 459; selected only by `CONFIG_MEMORY_HOTPLUG` (line 485) and `CONFIG_CMA` (line 962), both not set; absent from defconfig |
 
 Two consequences follow for a reader reproducing this chapter against the reference build. The `MIGRATE_CMA` and `MIGRATE_ISOLATE` branches of `enum migratetype` are compiled out, and with them the `PB_migrate_isolate` bit; the hotplug-specific fields in `struct zone` are absent. The code is still worth understanding because it determines how the allocator is designed, but its runtime effects cannot be observed on that build without changing the configuration.
 
