@@ -1,6 +1,6 @@
 # Chapter 26: Namespaces and cgroups
 
-This chapter describes how Linux 6.18 on x86_64 turns a single kernel into many isolated views of the system — namespaces — and how it groups tasks into hierarchies that distribute and limit resources — cgroups — and how the two are assembled into what user space calls a container.
+This chapter describes how Linux 6.18 on x86_64 turns a single kernel into many isolated views of the system — namespaces — and how it groups tasks into hierarchies that distribute and limit resources — cgroups — and how the two are assembled into what user space calls a container. This chapter owns invariant C8, kernel primitives for partitioning and accounting turned into isolation by namespaces and cgroups, and links to the owners of the other invariants it consumes: C2 in [Chapter 4, Processes and threads](04-processes-and-threads.md) and C3 in [Chapter 5, Scheduling](05-scheduling.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
@@ -9,6 +9,8 @@ Validated against: Linux 6.18.x (x86_64)
 ### 26.1.1 Two orthogonal primitives
 
 A process on a modern Linux system lives inside two independent sets of kernel machinery. The first set answers the question *what can this task see?* It determines which host name `uname()` returns, which process identifiers are visible, which network devices and routing tables exist, which mount tree is rooted at `/`, which IPC objects an identifier names, which clock offsets apply, which cgroup paths are reported, and which user and group IDs map to kernel credentials. That set is the namespace subsystem. The second set answers the question *how much of the machine can this task consume?* It attaches tasks to nodes in one or more trees and lets controllers on those trees distribute CPU time, I/O bandwidth, process counts, hugepages, RDMA resources, and — when compiled in — memory. That set is the cgroup subsystem.
+
+> **Concept owner (C8):** At the operating-system level, the kernel must be able to partition and account for resources so that one machine can present many isolated views to its tasks; namespaces provide the partition of what a task can see, and cgroups provide the accounting of how much it can consume. The 6.18 namespace and cgroup object models and their assembly into containers below implement this invariant.
 
 The two are orthogonal by design. A namespace changes the *names* and *visibility* of objects; it does not by itself throttle consumption. A cgroup changes the *accounting and limits* applied to tasks; it does not by itself hide objects. Container runtimes use both: a fresh collection of namespaces gives the enclosed process a private view of the system, and a cgroup subtree gives it a bounded share of the host. Seccomp filters, capability sets, and LSM policy add further constraints, but those belong to other chapters. This chapter owns the namespace model and the cgroup model and explains their assembly boundary.
 

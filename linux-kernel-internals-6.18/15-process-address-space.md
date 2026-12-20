@@ -1,6 +1,6 @@
 # Chapter 15: Process address space
 
-This chapter gives a code-level account of the x86-64 process address space in Linux 6.18: how `struct mm_struct` and `struct vm_area_struct` describe it, how page tables and the fault path make it live, and how huge pages, userfaultfd, and MMU notifiers extend it, while handing reclaim and swap off to [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md).
+This chapter gives a code-level account of the x86-64 process address space in Linux 6.18: how `struct mm_struct` and `struct vm_area_struct` describe it, how page tables and the fault path make it live, and how huge pages, userfaultfd, and MMU notifiers extend it, while handing reclaim and swap off to [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md). This chapter owns invariant C4, the authoritative address-space description with hardware translation as its lazily repaired projection, and links to the owners of the other invariants it consumes: C2 in [Chapter 4, Processes and threads](04-processes-and-threads.md) and C8 in [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
@@ -9,6 +9,8 @@ Validated against: Linux 6.18.x (x86_64)
 ### 15.1.1 The hardware gives protection, not a memory model
 
 An x86-64 processor does not know what a process is. What it knows is that every linear address is translated through a hierarchy of page tables, that each translation carries permission bits, and that a missing or forbidden translation raises a page fault which transfers control to a kernel handler. That mechanism is enough to isolate two programs from one another, but it is far too low-level to serve as a programming model. A page table says that address `0x7f...` maps to a particular physical frame with particular bits; it does not say that the address belongs to a thread's stack, that the frame may be evicted and reloaded from a file, that two processes intentionally share the same read-only text, or that the mapping should grow when the heap runs out of room.
+
+> **Concept owner (C4):** At the operating-system level, each address space must carry an authoritative description of which virtual intervals are valid and what they mean, and hardware address translation is only a lazily repaired projection of that description, so a valid address need not yet have a present page-table entry. The 6.18 `mm_struct` and VMA description, page-table hierarchy, and demand-fault path below implement this invariant.
 
 The kernel's address-space abstraction supplies that missing meaning. It is a software model layered over the hardware translation table, and it has two halves that must never be confused. The first half is a *description* of which virtual intervals the process is entitled to use and what each interval means. That description lives in `struct mm_struct` and in a tree of `struct vm_area_struct` objects. The second half is the *realization* of that description in page tables: the actual `pgd_t`, `p4d_t`, `pud_t`, `pmd_t`, and `pte_t` entries that the memory management unit walks. The description is authoritative; the page tables are its cached, and often deliberately incomplete, projection. A virtual address may be perfectly valid because a VMA covers it even though no page-table entry exists for it yet. The fault handler exists precisely to close that gap on demand.
 
