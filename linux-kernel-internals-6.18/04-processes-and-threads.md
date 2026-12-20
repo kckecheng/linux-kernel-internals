@@ -151,7 +151,7 @@ The structure is the reason the kernel has only one creation function. `fork()`,
 
 ### 4.3.1 What the flags mean
 
-The clone flags are defined in `include/uapi/linux/sched.h`, and they are part of the user-visible ABI. The low eight bits are not flags at all: `CSIGNAL`, defined at line 10 as `0x000000ff`, is a mask holding the exit signal. Everything above it is a boolean sharing or creation decision.
+The clone flags are defined in `include/uapi/linux/sched.h`, and they are part of the user-visible ABI. The low eight bits are dominated by `CSIGNAL`, defined at line 10 as `0x000000ff`, a mask holding the exit signal, but `CLONE_NEWTIME` at `0x80` is a documented overlap with that mask and is usable only with `unshare` and `clone3`; the remaining clone flags occupy the higher bits as boolean sharing or creation decisions.
 
 `CLONE_VM` at `include/uapi/linux/sched.h:11` shares the address space: the child's `mm` points at the parent's instead of a copy. `CLONE_FS` at line 12 shares filesystem context, including the root and current working directory; `CLONE_FILES` at line 13 shares the open-file table; `CLONE_SIGHAND` at line 14 shares the signal-handler table. `CLONE_PIDFD` at line 15 asks for a file descriptor referring to the child. `CLONE_PTRACE` at line 16 requests that tracing continue into the child, while `CLONE_UNTRACED` at line 26 prevents a tracer from forcing it. `CLONE_VFORK` at line 17 makes the parent sleep until the child releases its address space, and `CLONE_PARENT` at line 18 makes the child a sibling of the caller rather than its child.
 

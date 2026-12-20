@@ -125,12 +125,12 @@ flowchart TD
     A["filemap_read(iocb, iter, already_read)"] --> B["filemap_get_pages()"]
     B --> C["xas_load() on mapping->i_pages under RCU"]
     C --> D{"entry present?"}
-    D -->|"shadow or swap value"| E["return value entry; no refcount"]
+    D -->|"shadow or swap value"| E["value entry: batch stays empty, no refcount raised"]
     D -->|"no"| F["page_cache_sync_ra()"]
     F --> G["filemap_get_read_batch() retry"]
     G --> H{"folio now present?"}
     D -->|"folio"| I["folio_try_get(); xas_reload() verify"]
-    H -->|"no"| J["filemap_create_folio()"]
+    H -->|"no"| J["filemap_create_folio(): fill folio and add it to the batch"]
     H -->|"yes"| I
     I --> K{"folio_test_readahead()?"}
     K -->|"yes"| L["filemap_readahead() -> page_cache_async_ra()"]
@@ -140,7 +140,8 @@ flowchart TD
     M -->|"yes"| O["copy_folio_to_iter()"]
     N --> O
     O --> P["folio_put(); update ra->prev_pos"]
-    E --> P
+    E --> F
+    J --> O
 ```
 
 ### 19.3.4 Inserting a folio

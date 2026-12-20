@@ -79,7 +79,6 @@ flowchart TB
     BP -.->|"attach to tracepoint / kprobe / perf"| TE
     RB --> TC
     PR --> PFU
-    KB --> TC
     BP2 -.->|"loads via bpf()"| VH
     classDef off stroke-dasharray: 5 5;
     class BP,VH,BP2 off;
@@ -267,6 +266,7 @@ flowchart TB
     PRUNE -->|"yes"| CUT["prune this path"]
     PRUNE -->|"no"| WALK
     HELPER -->|"type or range violation"| REJ
+    HELPER -->|"arguments valid"| WALK
     CUT --> DONE["all paths exit or pruned"]
     WALK --> DONE
     DONE --> FIX["fixup map / BTF references<br/>populate insn_aux_data"]
