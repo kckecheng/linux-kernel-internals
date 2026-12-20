@@ -233,9 +233,12 @@ flowchart TD
     D --> E["bdev_permission(devt, mode, holder)"]
     E -->|denied| X["Return error"]
     E -->|allowed| F["blkdev_get_no_open(inode.i_rdev, true)"]
-    F --> G{"blockdev_superblock inode found?"}
-    G -->|no| Y["Return -ENXIO"]
-    G -->|yes| H["bdev_open(bdev, mode, holder, NULL, filp)"]
+    F --> G{"blockdev_superblock inode found on first lookup?"}
+    G -->|no| U["blk_request_module() under CONFIG_BLOCK_LEGACY_AUTOLOAD, then ilookup again"]
+    U --> Z{"inode found after autoload retry?"}
+    Z -->|no| Y["Return -ENXIO"]
+    Z -->|yes| H["bdev_open(bdev, mode, holder, NULL, filp)"]
+    G -->|yes| H
     H --> I{"holder present?"}
     I -->|yes| J["bd_prepare_to_claim()"]
     I -->|no| K["block events and open_mutex"]
@@ -250,8 +253,6 @@ flowchart TD
     Q --> R["bdev_claim_write_access() and finish claim"]
     R --> S["Set file modes and f_mapping"]
     S --> T["Return zero to VFS"]
-    H -->|path may autoload module| U["blk_request_module() under CONFIG_BLOCK_LEGACY_AUTOLOAD"]
-    U --> F
 ```
 
 ## 24.7 Minimal driver walkthroughs
