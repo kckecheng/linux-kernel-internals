@@ -351,6 +351,7 @@ The config-dependent features mentioned in this chapter are labeled below with t
 - Memory encryption during early boot uses `CONFIG_AMD_MEM_ENCRYPT`, which is absent from the reference build and not set. The corresponding calls in the assembly entry are compiled out in the default configuration.
 - Built-in kernel command-line support uses `CONFIG_CMDLINE_BOOL`, which is absent from the reference build and not set; the loader-provided command line is used instead.
 - Module support uses `CONFIG_MODULES`, which is `=y` in the reference build. Module loading itself is owned by a later chapter.
+- Initcall blacklisting uses `CONFIG_KALLSYMS`, which is `=y` in the reference build: `CONFIG_KALLSYMS_ALL=y` at `arch/x86/configs/x86_64_defconfig:28` depends on it, and `config KALLSYMS` defaults to `y` in `init/Kconfig`.
 
 As in earlier chapters, the source tree defines capability and the defconfig defines only the default build. A feature that is absent from the defconfig is still part of the kernel and may be enabled in a different configuration; the labels above describe the reference build, not the limits of the code.
 
