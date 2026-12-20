@@ -1,6 +1,6 @@
 # Chapter 29: Virtualization
 
-This chapter describes how Linux 6.18 on x86_64 exposes hardware virtualization through the host KVM (`CONFIG_KVM` not set) subsystem and how the same kernel acts as a guest consuming virtio devices over PCI, and it labels every mechanism against the reference `arch/x86/configs/x86_64_defconfig` build.
+This chapter describes how Linux 6.18 on x86_64 exposes hardware virtualization through the host KVM (`CONFIG_KVM` not set) subsystem and how the same kernel acts as a guest consuming virtio devices over PCI, and it labels every mechanism against the reference `arch/x86/configs/x86_64_defconfig` build. This chapter implements its own material and consumes C8 via [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
@@ -9,6 +9,8 @@ Validated against: Linux 6.18.x (x86_64)
 ### 29.1.1 Two directions of the same problem
 
 Virtualization appears in the kernel in two directions that are easy to confuse because they share vocabulary but not code paths. In the *host* direction, a privileged kernel turns hardware virtualization extensions into a set of file descriptors and ioctls so that user space can run a guest operating system. The host does not implement a machine by interpreting instructions; it configures the processor to run guest code directly and to trap only the operations that need emulation. In the *guest* direction, the same kernel runs inside a virtual machine and uses paravirtualized devices to get efficient block, network, console, and input I/O. The two directions meet at the virtio specification: a host-side device model and a guest-side driver agree on a shared descriptor format and a notification protocol.
+
+> **Concept anchor (C8):** At the operating-system level, kernel primitives partition and account for resources, and namespaces and cgroups turn those primitives into isolation, giving a workload a scoped view of the system and a bounded share of its capacity. The kernel must implement the partitioning objects, the resource accounting, and the controls that keep one workload from consuming another's share. Chapter 26 owns namespaces and cgroups; see [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md). Virtualization is the strongest form of that isolation: the host kernel partitions a physical machine into guests, each running its own operating system over a private address space and a set of virtual devices, while the guest kernel consumes paravirtualized devices. This chapter explains the mechanisms that create and run that isolated environment and the virtio path that serves it; it does not re-derive the namespace and cgroup objects that provide weaker, same-kernel isolation, which remain owned by chapter 26.
 
 This chapter owns both directions because the boundary between them is where the most common reading errors occur. A reader who sees `arch/x86/kvm/x86.c` in the tree may conclude that the reference kernel can host virtual machines. It cannot: the host path is source-tree capability, not reference-build behavior. A reader who sees no `CONFIG_KVM` line in the defconfig may conclude that virtualization is absent from the kernel entirely. It is not: the guest-side virtio drivers are compiled in and active. Holding both facts in one chapter prevents either mistake.
 

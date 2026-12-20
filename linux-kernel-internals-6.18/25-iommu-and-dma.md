@@ -1,6 +1,6 @@
 # Chapter 25: IOMMU and DMA
 
-This chapter describes how Linux 6.18 on x86_64 turns a device's ordinary memory accesses into translated, policy-controlled DMA, and how IOMMU domains, groups, interrupt remapping, and userspace assignment are built around that translation path.
+This chapter describes how Linux 6.18 on x86_64 turns a device's ordinary memory accesses into translated, policy-controlled DMA, and how IOMMU domains, groups, interrupt remapping, and userspace assignment are built around that translation path. This chapter implements its own material and consumes C4 via [Chapter 15, Process address space](15-process-address-space.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
@@ -9,6 +9,8 @@ Validated against: Linux 6.18.x (x86_64)
 ### 25.1.1 The address a device uses is not a CPU address
 
 A driver normally thinks in virtual addresses. The kernel allocates a buffer, the driver receives a pointer, and the device is told to read or write that buffer. Hardware outside the CPU, however, does not walk the process page tables. A PCI function, a storage controller, or a network adapter places an address on the bus, and that address is interpreted according to the platform's I/O address space. On a modern x86_64 system the DMA address may be identical to a physical address, but it may also be an IOVA: an I/O virtual address translated by an IOMMU into a physical address. The DMA API exists so that a driver can obtain the address the device must use without knowing which of those cases applies.
+
+> **Concept anchor (C4):** At the operating-system level, virtual memory gives each address space an authoritative software description of which virtual intervals are valid, and hardware translation is a lazily repaired projection of that description, so a valid address need not yet have a present hardware entry. The kernel must maintain the interval map and install translations on demand, keeping software and hardware views consistent as mappings change. Chapter 15 owns process address spaces and page tables; see [Chapter 15, Process address space](15-process-address-space.md). This chapter meets the invariant from the device side: hardware outside the CPU does not walk process page tables, so the DMA API supplies the address a device must use, which may be a physical address or an IOVA translated by an IOMMU into a physical one. A domain's page table is a second, device-facing projection of the same memory; this chapter explains how that projection is built and constrained, leaving CPU-side translation to chapter 15.
 
 The distinction matters for correctness as well as addressing. A device may have a narrower DMA mask than the CPU's physical-address width. A buffer may cross IOMMU page boundaries. Coherent and noncoherent devices need different cache handling. A device behind an IOMMU may be restricted to the pages explicitly mapped for it, which is the basis of both isolation and controlled userspace assignment. If a driver uses a physical address directly, assumes that `virt_to_phys()` is sufficient for hardware, or keeps using a CPU pointer after ownership has been transferred to the device, it bypasses all of those rules.
 
