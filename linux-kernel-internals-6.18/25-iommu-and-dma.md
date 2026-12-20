@@ -279,10 +279,10 @@ flowchart TD
     L -->|yes| M["__iommu_paging_domain_alloc_flags(dev, type, IOMMU_HWPT_ALLOC_PASID)"]
     L -->|no| N["__iommu_paging_domain_alloc_flags(dev, type, 0)"]
     M -->|"returns -EOPNOTSUPP"| N
-    N --> O["iommu_paging_domain_alloc_flags(dev, flags)"]
-    P["Explicit kernel consumer calls iommu_paging_domain_alloc(dev)"] --> O
+    N --> R{"dev_has_iommu(dev)?"}
+    P["Explicit kernel consumer calls iommu_paging_domain_alloc(dev)"] --> O["iommu_paging_domain_alloc_flags(dev, flags)"]
     O --> Q["__iommu_paging_domain_alloc_flags(dev, IOMMU_DOMAIN_UNMANAGED, flags)"]
-    Q --> R{"dev_has_iommu(dev)?"}
+    Q --> R
     R -->|no| S["Return ERR_PTR(-ENODEV)"]
     R -->|yes| T{"flags == 0 and domain_alloc_paging present?"}
     T -->|yes| U["Call domain_alloc_paging(dev)"]
