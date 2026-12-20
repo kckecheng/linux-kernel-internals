@@ -109,10 +109,11 @@ flowchart TB
     SEL["SELinux module, LSM_ORDER_MUTABLE"] --> REG
     SC --> DEC{"int result equals default?"}
     DEC -->|"yes"| NEXT["continue to next active slot"]
-    NEXT --> SLOT
+    SKIP --> NEXT
+    NEXT -->|"more slots"| SLOT
+    NEXT -->|"all slots exhausted"| DEF["return hook default via LSM_RET_DEFAULT<br/>no non-default verdict, no AVC record"]
     DEC -->|"no"| OUT["return first non-default verdict"]
     OUT --> AUD["audit record via audit_log_start / common_lsm_audit"]
-    SKIP --> OUT
 ```
 
 The diagram shows the two directions that matter. Registration flows from a module's `struct security_hook_list` array through `security_add_hooks()` into a slot in `static_calls_table`. Evaluation flows from a kernel wrapper through the generated macros into those same slots, with the static key deciding whether a slot is entered. There is no list to walk and no runtime `security_hook_heads` structure in this path.
@@ -221,7 +222,7 @@ flowchart LR
         SME["CONFIG_AMD_MEM_ENCRYPT: NOT SET"]
     end
     IBT --> CET
-    CET -.->|"no user shadow stack without this feature"| SHSTK
+    SHSTK -->|"selects"| CET
     POL --- KAS
     POL --- PTI
     RWX --- PTI
