@@ -1,12 +1,14 @@
 # Chapter 6: System calls and entry
 
-This chapter follows one x86-64 system call from the `syscall` instruction in user space, through register saving, generic entry work, dispatch, and return, and it establishes the canonical definitions of seccomp and the vDSO that later chapters reference.
+This chapter follows one x86-64 system call from the `syscall` instruction in user space, through register saving, generic entry work, dispatch, and return, and it establishes the canonical definitions of seccomp and the vDSO that later chapters reference. This chapter owns invariant C1, the controlled privilege boundary, and links to the owners of the other invariants it consumes: C5 in [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md) and C8 in [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
 ## 6.1 Why the syscall boundary exists
 
 A user program cannot read a file, create a thread, or change its address space by writing to an ordinary memory location. Those operations require privileges that the kernel holds and that user code does not. The system-call boundary is the controlled doorway between the two. On x86-64 the doorway is a single instruction, `syscall`, and a single kernel entry symbol. Everything interesting about the boundary is what the kernel does immediately after that instruction and immediately before it returns.
+
+> **Concept owner (C1):** At the operating-system level, untrusted user programs must be kept away from privileged kernel state while still being able to request kernel services; the invariant is that this request path is one explicit, hardware-mediated boundary rather than a matter of convention, so every service request can be checked at a single choke point. The 6.18 entry and dispatch machinery below is the concrete implementation of that invariant.
 
 The hardware side of the doorway was established in [Chapter 2, x86-64 hardware foundations](02-x86-64-hardware-foundations.md). The CPU stores the user instruction pointer and flags in registers, loads a kernel instruction pointer from a model-specific register, and does not push a frame onto the stack. That design makes the transition cheap, but it leaves the kernel with work to do: it must save the full register state, switch to the kernel stack, establish a valid kernel context, decide which handler to run, and choose a safe return instruction. The kernel side of that work is the subject of this chapter.
 

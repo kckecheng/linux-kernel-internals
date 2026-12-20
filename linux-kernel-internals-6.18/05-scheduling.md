@@ -1,12 +1,14 @@
 # Chapter 5: Scheduling
 
-This chapter follows an x86-64 task from the moment it becomes runnable to the moment another task is selected in its place, establishing the canonical names — `struct rq`, `struct sched_entity`, `struct sched_class`, `pick_eevdf()`, and `pick_task_fair()` — that later chapters reuse.
+This chapter follows an x86-64 task from the moment it becomes runnable to the moment another task is selected in its place, establishing the canonical names — `struct rq`, `struct sched_entity`, `struct sched_class`, `pick_eevdf()`, and `pick_task_fair()` — that later chapters reuse. This chapter owns invariant C3, CPUs shared by time under a distinct scheduling policy, and links to the owners of the other invariants it consumes: C2 in [Chapter 4, Processes and threads](04-processes-and-threads.md) and C6 in [Chapter 12, Synchronization](12-synchronization.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
 ## 5.1 Why the scheduler exists
 
 A Linux system almost always has more runnable tasks than CPUs. The scheduler is the component that decides which task occupies each CPU at each instant, and it is the reason the word "process" in user space corresponds to something precise in the kernel: a schedulable `struct task_struct` created by the paths described in [Chapter 4, Processes and threads](04-processes-and-threads.md). Everything else in this chapter follows from three problems that decision has to solve.
+
+> **Concept owner (C3):** Processors are a finite resource divided among runnable contexts over time; the operating system must decide which context advances on which processor, and that decision is a policy distinct from the mechanism that switches one context for another. The 6.18 scheduler classes, runqueues, and policy implementations below implement this invariant.
 
 The first problem is *sharing*. If one CPU is presented with three equal-priority tasks, each should receive roughly one third of its time, and no task should be starved for a long interval. The 6.18 fair scheduler answers this with Earliest Eligible Virtual Deadline First, or EEVDF. Each entity is charged virtual runtime in proportion to its weight, which is derived from its nice value; the charge advances a `vruntime` field. A task whose `vruntime` is behind the average is "owed" service; a task whose `vruntime` is ahead has consumed more than its share. EEVDF adds a virtual deadline to this accounting and chooses the eligible entity with the earliest deadline. The result is both fair in the long run and responsive in the short run, because a task that requests a short slice gets an early deadline without gaining a larger long-term share.
 

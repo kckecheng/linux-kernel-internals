@@ -1,12 +1,14 @@
 # Chapter 10: Interrupts and exceptions
 
-This chapter follows an event from the moment a device or the CPU raises it, through the interrupt descriptor table and interrupt controllers, into a hardirq handler and optional threaded handler, and out through softirqs, tasklets, and workqueues back to process context.
+This chapter follows an event from the moment a device or the CPU raises it, through the interrupt descriptor table and interrupt controllers, into a hardirq handler and optional threaded handler, and out through softirqs, tasklets, and workqueues back to process context. This chapter owns invariant C5, asynchronous events and deferred work, and links to the owners of the other invariants it consumes: C3 in [Chapter 5, Scheduling](05-scheduling.md) and C6 in [Chapter 12, Synchronization](12-synchronization.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
 ## 10.1 Why interrupts and exceptions exist
 
 A general-purpose operating system has to respond to events that are not caused by the instruction currently executing. A disk finishes a transfer, a network card receives a packet, a timer expires, a keyboard key is pressed, or the hardware detects a condition that makes the current instruction impossible to complete. None of these events fit the ordinary model of a program calling a function and receiving a return value. They arrive asynchronously with respect to user code, they must be serviced with bounded latency, and they must not corrupt the state of the code they interrupted. The kernel's interrupt and exception machinery is the set of conventions that makes this possible.
+
+> **Concept owner (C5):** Hardware and software events arrive without waiting for the current context to finish; the operating system must interrupt that context to handle urgent work immediately and defer less urgent work to a later, safer point. The 6.18 interrupt delivery and deferral machinery below implements this invariant.
 
 The design problem splits into two halves. The first half is **delivery**: how does the machine find the right handler, and how does it arrange a safe execution environment for that handler? The second half is **deferral**: how much work may be done in the environment the hardware gave us, and where does the rest of it go? Almost every structure and function in this chapter exists to answer one of those two questions. The delivery half is dominated by the interrupt descriptor table (IDT), the local APIC, the I/O APIC, message-signaled interrupts, and irq domains. The deferral half is dominated by threaded interrupts, softirqs, tasklets, and workqueues.
 

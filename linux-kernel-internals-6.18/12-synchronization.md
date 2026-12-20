@@ -1,12 +1,14 @@
 # Chapter 12: Synchronization
 
-This chapter follows a shared data item from the moment two execution contexts contend for it through the choice of primitive, the ordering rules that make the access correct, and — when the readers are allowed to run without locking — the grace period that makes reclamation safe.
+This chapter follows a shared data item from the moment two execution contexts contend for it through the choice of primitive, the ordering rules that make the access correct, and — when the readers are allowed to run without locking — the grace period that makes reclamation safe. This chapter owns invariant C6, ordering rules for concurrent access to shared state, and links to the owners of the other invariants it consumes: C3 in [Chapter 5, Scheduling](05-scheduling.md) and C5 in [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
 ## 12.1 Why synchronization exists
 
 A kernel is a concurrent program in which the concurrency is not optional. Multiple processors execute kernel code at the same time, a task can be preempted in the middle of a critical section, and an interrupt can arrive between any two instructions. Each of those facts creates a different failure mode, and the kernel's synchronization subsystem is the collection of mechanisms that make those failures tractable without making the kernel unusably slow.
+
+> **Concept owner (C6):** When several contexts touch shared state, the operating system must supply ordering rules that make the outcome predictable; locks, atomics, and memory barriers are the means by which those rules are stated and enforced. The 6.18 primitives below implement this invariant.
 
 ### 12.1.1 The three sources of concurrency
 
