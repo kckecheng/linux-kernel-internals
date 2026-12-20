@@ -1,6 +1,6 @@
 # Chapter 14: Slab and object allocators
 
-This chapter follows a kernel allocation request from a `kmalloc()` or `kmem_cache_alloc()` call site through the SLUB fast path and its per-CPU sheaves, then contrasts that path with the percpu, vmalloc, and mempool allocators that serve different request shapes on x86-64.
+This chapter follows a kernel allocation request from a `kmalloc()` or `kmem_cache_alloc()` call site through the SLUB fast path and its per-CPU sheaves, then contrasts that path with the percpu, vmalloc, and mempool allocators that serve different request shapes on x86-64. This chapter implements its own material and consumes C4 via [Chapter 15, Process address space](15-process-address-space.md).
 
 Validated against: Linux 6.18.x (x86_64)
 
@@ -9,6 +9,8 @@ Validated against: Linux 6.18.x (x86_64)
 ### 14.1.1 The gap between page frames and kernel objects
 
 The physical-memory layer described in [Chapter 13, Physical memory management](13-physical-memory.md) hands out whole page frames, in power-of-two groups, through the buddy allocator. That interface is deliberately coarse. A page is the right unit for a page-table entry or a folio, but almost every other kernel data structure is smaller than a page: a `struct inode`, a `struct sk_buff`, a file descriptor table entry, a directory cache entry, a task credential. If every such object consumed a page of its own, the kernel would waste most of its RAM and would also thrash the cache, because unrelated objects of different lifetimes and different types would share the same physical lines.
+
+> **Concept anchor (C4):** At the operating-system level, virtual memory gives each address space an authoritative description of which virtual intervals are valid and what they mean; hardware translation is only a lazily repaired projection of that description, so a valid interval need not yet have every present page mapped. The kernel must therefore describe regions in software and let the fault path install translations lazily, keeping the two representations consistent. This chapter touches that contract at two points: a page is the natural unit for a page-table entry, and vmalloc creates a virtually contiguous region by stitching ordinary pages with page-table updates rather than by asking for contiguous physical memory. The VMA description, page-table operations, and fault path are owned by [Chapter 15, Process address space](15-process-address-space.md); this chapter invokes them only to explain why vmalloc's region is virtually contiguous.
 
 The slab layer closes that gap. It obtains groups of pages from the page allocator, subdivides them into equal-sized slots, and hands those slots out as objects. Because each cache holds objects of one size and one construction, the kernel gets four things at once: low internal fragmentation, reuse of warm cache lines, the ability to run a constructor when an object is first created, and a natural boundary at which debugging code can poison memory that is not currently in use. The name "slab" survives from the original implementation, but in the 6.18 tree the allocator behind almost all of these requests is SLUB, selected unconditionally by `CONFIG_SLUB` at `mm/Kconfig:168-170`.
 
