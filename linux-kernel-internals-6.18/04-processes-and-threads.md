@@ -348,7 +348,7 @@ The third phase is notification. `exit_notify()` is called with `group_dead`; it
 
 With children reparented, `exit_notify()` sets `tsk->exit_state = EXIT_ZOMBIE`. It then decides whether to notify the parent. For a traced task or a group leader, `do_notify_parent()` sends `exit_signal` and returns whether the parent can be ignored; for a non-leader thread there is no parent notification, so `autoreap` is true and `do_notify_pidfd()` is called instead. If `autoreap` is true, the state is changed to `EXIT_DEAD` and the task is added to a local `dead` list. After releasing `tasklist_lock`, `exit_notify()` walks that list and calls `release_task()` on each entry.
 
-The distinction between `EXIT_DEAD`, defined at `include/linux/sched.h:111`, and `EXIT_ZOMBIE`, defined at `include/linux/sched.h:112`, is therefore a distinction between "waiting for someone to observe me" and "nobody needs to observe me." A group leader that exits while the parent still cares remains a zombie. A non-leader thread is autoreaped at once, because its own death is not a parent-visible event; the group leader's death conveys the process's status.
+The distinction between `EXIT_ZOMBIE`, defined at `include/linux/sched.h:112`, and `EXIT_DEAD`, defined at `include/linux/sched.h:111`, is therefore a distinction between "waiting for someone to observe me" and "nobody needs to observe me." A group leader that exits while the parent still cares remains a zombie. A non-leader thread is autoreaped at once, because its own death is not a parent-visible event; the group leader's death conveys the process's status.
 
 ### 4.7.3 `release_task()` and the final free
 
