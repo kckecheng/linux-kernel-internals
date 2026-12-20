@@ -21,6 +21,7 @@ KERNEL_ROOT = Path("D:/UTLK/linux-6.18")
 SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_ROOT = SCRIPT_DIR.parent
 MANIFEST_PATH = SCRIPT_DIR / "chapters.json"
+CONCEPTS_PATH = SCRIPT_DIR / "concepts.json"
 
 STAMP = "Validated against: Linux 6.18.x (x86_64)"
 
@@ -94,12 +95,30 @@ SOURCE_EXT = (".c", ".h", ".S", ".rst")
 STRUCT_TOKEN_RE = re.compile(r"^struct\s+([A-Za-z_][A-Za-z0-9_]*)$")
 FUNC_TOKEN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)$")
 
+# Conceptual-spine markers.  Anchors and owner markers are bold labels inside
+# blockquotes; the spine itself is a level-2 section whose body holds one table
+# row per registry concept id.
+ANCHOR_LABEL_RE = re.compile(r"\*\*Concept anchor \((C\d+)\):\*\*")
+OWNER_LABEL_RE = re.compile(r"\*\*Concept owner \((C\d+)\):\*\*")
+H2_TITLE_RE = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
+TABLE_ROW_RE = re.compile(r"^[ \t]*\|")
+
 _SYMBOL_CACHE = None
+_CONCEPTS_CACHE = None
 
 
 def load_manifest():
     with MANIFEST_PATH.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def load_concepts():
+    """Load and cache the parsed concept registry object from concepts.json."""
+    global _CONCEPTS_CACHE
+    if _CONCEPTS_CACHE is None:
+        with CONCEPTS_PATH.open("r", encoding="utf-8") as handle:
+            _CONCEPTS_CACHE = json.load(handle)
+    return _CONCEPTS_CACHE
 
 
 def line_records(text):
@@ -190,6 +209,132 @@ def link_targets(text):
         if target.lower().endswith(".md") and "://" not in target and not target.startswith("mailto:"):
             targets.append(target)
     return targets
+
+
+def _anchor_blocks(lines):
+    """Yield (concept_id, block_text) for each Concept anchor blockquote.
+
+    A labelled blockquote runs from its anchor line through the following
+    consecutive '>' lines, stopping at a blank line, ordinary text, or the
+    next labelled anchor/owner marker.
+    """
+    index = 0
+    while index < len(lines):
+        match = ANCHOR_LABEL_RE.search(lines[index])
+        if match and lines[index].lstrip().startswith(">"):
+            block = [lines[index]]
+            cursor = index + 1
+            while cursor < len(lines) and lines[cursor].lstrip().startswith(">"):
+                if ANCHOR_LABEL_RE.search(lines[cursor]) or OWNER_LABEL_RE.search(lines[cursor]):
+                    break
+                block.append(lines[cursor])
+                cursor += 1
+            yield match.group(1), "\n".join(block)
+            index = cursor
+        else:
+            index += 1
+
+
+def check_concept_spine(text, path, concepts, manifest):
+    """Mechanical checks for the conceptual spine, anchors, owners and links.
+
+    ``concepts`` is the parsed registry object (with a ``concepts`` list) and
+    ``manifest`` is the already-loaded chapter manifest, available for any
+    chapter-name validation.  The five rules are applied in the order below.
+    """
+    reasons = []
+    concept_list = concepts["concepts"]
+    by_id = {concept["id"]: concept for concept in concept_list}
+    lines = text.splitlines()
+    is_arch = path.name == "01-architecture-overview.md"
+
+    # Rule 1: chapter 01 needs a level-2 'conceptual spine' section containing
+    # at least one table row for every registry concept id.
+    if is_arch:
+        start = None
+        end = len(lines)
+        for index, line in enumerate(lines):
+            title = H2_TITLE_RE.match(line)
+            if not title:
+                continue
+            if start is None:
+                if "conceptual spine" in title.group(1).lower():
+                    start = index + 1
+            else:
+                end = index
+                break
+        if start is None:
+            reasons.append(
+                "concept spine: 01-architecture-overview.md missing level-2 "
+                "'conceptual spine' heading"
+            )
+        else:
+            section_lines = lines[start:end]
+            for cid in sorted(by_id):
+                if not any(
+                    TABLE_ROW_RE.match(row) and re.search(r"\b%s\b" % re.escape(cid), row)
+                    for row in section_lines
+                ):
+                    reasons.append(
+                        "concept spine: 01-architecture-overview.md missing table row for %s"
+                        % cid
+                    )
+
+    # Rule 2: every other chapter's Concept anchor blockquote must link to
+    # that concept's owner.
+    if not is_arch:
+        for cid, block_text in _anchor_blocks(lines):
+            concept = by_id.get(cid)
+            if concept is None:
+                continue
+            owner = concept["owner"]
+            block_targets = [
+                os.path.basename(target.split("#", 1)[0])
+                for target in link_targets(block_text)
+            ]
+            if owner not in block_targets:
+                reasons.append(
+                    "concept anchor: %s owner link must target %s" % (cid, owner)
+                )
+
+    # Rule 3: a chapter listed as a consumer must link to that concept's owner.
+    chapter_targets = [
+        os.path.basename(target.split("#", 1)[0]) for target in link_targets(text)
+    ]
+    for concept in concept_list:
+        if path.name in concept["consumers"]:
+            owner = concept["owner"]
+            if owner not in chapter_targets:
+                reasons.append(
+                    "concept consumer: %s must link to owner %s"
+                    % (concept["id"], owner)
+                )
+
+    # Rule 4: an owner chapter must not carry an anchor for its own concept.
+    own_anchors = set()
+    for line in lines:
+        for match in ANCHOR_LABEL_RE.finditer(line):
+            own_anchors.add(match.group(1))
+    for concept in concept_list:
+        if path.name == concept["owner"] and concept["id"] in own_anchors:
+            reasons.append(
+                "concept owner: %s owner chapter must not carry its own anchor"
+                % concept["id"]
+            )
+
+    # Rule 5: a Concept owner marker may only appear in its owner chapter.
+    for line in lines:
+        for match in OWNER_LABEL_RE.finditer(line):
+            concept = by_id.get(match.group(1))
+            if concept is None:
+                continue
+            if path.name != concept["owner"]:
+                reasons.append(
+                    "concept owner: %s marker belongs in %s"
+                    % (match.group(1), concept["owner"])
+                )
+
+    return reasons
 
 
 def mermaid_fence_count(records):
@@ -341,6 +486,8 @@ def validate_chapter(path, manifest, fixture=False):
         chapter = next((entry for entry in manifest if entry["file"] == path.name), None)
         if needs_durability(chapter) and not spans["since"]:
             reasons.append("durability: missing '> **Since 6.18:**' blockquote paragraph")
+
+    reasons.extend(check_concept_spine(text, path, load_concepts(), manifest))
 
     return reasons, counts
 
