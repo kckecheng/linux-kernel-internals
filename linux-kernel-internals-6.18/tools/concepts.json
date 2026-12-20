@@ -1,0 +1,110 @@
+{
+  "anchor_label": "Concept anchor",
+  "concepts": [
+    {
+      "id": "C1",
+      "title": "Privilege separates user execution from kernel execution; the syscall boundary is the controlled crossing",
+      "owner": "06-system-calls-and-entry.md",
+      "consumers": [
+        "02-x86-64-hardware-foundations.md",
+        "03-boot-and-initialization.md",
+        "04-processes-and-threads.md",
+        "07-signals.md",
+        "22-file-io-and-io-uring.md",
+        "27-security-and-hardening.md"
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "A process is an address space plus execution contexts; threads share the address space but have separate register and stack state",
+      "owner": "04-processes-and-threads.md",
+      "consumers": [
+        "03-boot-and-initialization.md",
+        "05-scheduling.md",
+        "07-signals.md",
+        "09-program-execution.md",
+        "15-process-address-space.md",
+        "26-namespaces-and-cgroups.md"
+      ]
+    },
+    {
+      "id": "C3",
+      "title": "CPUs are shared by time; scheduling policy decides which runnable context advances and on which CPU",
+      "owner": "05-scheduling.md",
+      "consumers": [
+        "04-processes-and-threads.md",
+        "10-interrupts-and-exceptions.md",
+        "11-time-and-timers.md",
+        "12-synchronization.md",
+        "26-namespaces-and-cgroups.md"
+      ]
+    },
+    {
+      "id": "C4",
+      "title": "Virtual memory gives each address space an authoritative description of valid intervals; hardware translation is a lazily repaired projection of it",
+      "owner": "15-process-address-space.md",
+      "consumers": [
+        "02-x86-64-hardware-foundations.md",
+        "04-processes-and-threads.md",
+        "09-program-execution.md",
+        "13-physical-memory.md",
+        "14-slab-and-object-allocators.md",
+        "16-reclaim-and-swap.md",
+        "19-page-cache-and-writeback.md",
+        "25-iommu-and-dma.md"
+      ]
+    },
+    {
+      "id": "C5",
+      "title": "Asynchronous hardware and software events interrupt the current context; deferred work separates urgent from late work",
+      "owner": "10-interrupts-and-exceptions.md",
+      "consumers": [
+        "02-x86-64-hardware-foundations.md",
+        "06-system-calls-and-entry.md",
+        "11-time-and-timers.md",
+        "12-synchronization.md",
+        "20-block-layer.md",
+        "28-tracing-and-observability.md"
+      ]
+    },
+    {
+      "id": "C6",
+      "title": "Concurrent contexts need ordering rules; locks, atomics, and memory barriers make shared state predictable",
+      "owner": "12-synchronization.md",
+      "consumers": [
+        "04-processes-and-threads.md",
+        "05-scheduling.md",
+        "10-interrupts-and-exceptions.md",
+        "13-physical-memory.md",
+        "19-page-cache-and-writeback.md",
+        "22-file-io-and-io-uring.md",
+        "28-tracing-and-observability.md"
+      ]
+    },
+    {
+      "id": "C7",
+      "title": "The file abstraction turns devices into named byte streams; caching and writeback reconcile speed with persistence",
+      "owner": "18-virtual-filesystem.md",
+      "consumers": [
+        "19-page-cache-and-writeback.md",
+        "20-block-layer.md",
+        "21-filesystems.md",
+        "22-file-io-and-io-uring.md",
+        "23-device-model-and-drivers.md",
+        "24-char-and-block-drivers.md"
+      ]
+    },
+    {
+      "id": "C8",
+      "title": "Kernel primitives partition and account resources; namespaces and cgroups turn those primitives into isolation",
+      "owner": "26-namespaces-and-cgroups.md",
+      "consumers": [
+        "04-processes-and-threads.md",
+        "06-system-calls-and-entry.md",
+        "15-process-address-space.md",
+        "27-security-and-hardening.md",
+        "29-virtualization.md"
+      ]
+    }
+  ]
+}
