@@ -77,4 +77,4 @@ Run the whole-book validator from the repository root:
 python tools/validate.py --all
 ```
 
-It checks every manifest chapter and this index. Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 324,335.
+It checks every manifest chapter and this index. Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 324,370.
