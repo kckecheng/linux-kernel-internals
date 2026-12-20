@@ -207,7 +207,7 @@ flowchart TB
     DA -->|"driver_match_device() → bus->match"| M{"match result"}
     DR -->|"driver_match_device() → bus->match"| M
     M -->|"0: no match"| NEXT["try next driver / device"]
-    M -->|"-EPROBE_DEFER"| DEF["deferred_probe_add()"]
+    M -->|"-EPROBE_DEFER"| DEF["driver_deferred_probe_add()"]
     M -->|">0: match"| PROBE["driver_probe_device()"]
     PROBE --> RB["really_probe()"]
     RB -->|"success"| BOUND["driver_bound(): dev->driver set<br/>KOBJ_BIND uevent"]

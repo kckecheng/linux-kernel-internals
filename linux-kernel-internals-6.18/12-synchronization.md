@@ -76,7 +76,7 @@ Lock ordering works when the set of locks is known and stable. It breaks down in
 
 ### 12.2.1 `spinlock_t` and `struct raw_spinlock`
 
-The generic spinlock type is `spinlock_t`, defined in `include/linux/spinlock_types.h:16`. In the reference build, where the real-time configuration is absent, it is a union whose first member is `struct raw_spinlock`:
+The generic spinlock type is `spinlock_t`, defined in `include/linux/spinlock_types.h:17-29`. In the reference build, where the real-time configuration is absent, it is a union whose first member is `struct raw_spinlock`:
 
 ```c
 typedef struct spinlock {
@@ -150,13 +150,13 @@ typedef struct seqcount {
 
 The `sequence` field is incremented at both the start and the end of a write section, so an odd value means a writer is active and an even value means the data is stable. A reader calls `read_seqcount_begin()` to sample the value and `read_seqcount_retry()` to check it again after copying the data. If the values differ, or if the first value was odd, the reader discards the copy and tries again.
 
-The `dep_map` field is present only under `CONFIG_DEBUG_LOCK_ALLOC`. Because a bare `seqcount_t` does not serialize writers, the header offers tied variants: `seqcount_spinlock_t`, `seqcount_mutex_t`, and `seqcount_ww_mutex_t`, each embedding a `struct lock_class_key` and a lockdep map so lockdep can verify that the associated lock is held. The convenience type `seqlock_t` is defined at `include/linux/seqlock_types.h:87` as a `seqcount_spinlock_t` plus a `spinlock_t lock`. A writer takes the spinlock and calls `write_seqcount_begin()`; a reader uses the sequence-only protocol and never touches the spinlock.
+The `dep_map` field is present only under `CONFIG_DEBUG_LOCK_ALLOC`. Because a bare `seqcount_t` does not serialize writers, the header offers tied variants: `seqcount_spinlock_t`, `seqcount_mutex_t`, and `seqcount_ww_mutex_t`, each embedding a `struct lock_class_key` and a lockdep map so lockdep can verify that the associated lock is held. The convenience type `seqlock_t` is defined at `include/linux/seqlock_types.h:84-91` as a `seqcount_spinlock_t` plus a `spinlock_t lock`. A writer takes the spinlock and calls `write_seqcount_begin()`; a reader uses the sequence-only protocol and never touches the spinlock.
 
 The header is explicit about the restrictions: a tied sequence counter must be written under the associated lock, write sections must be short, and the protected data must not contain pointers that the writer can invalidate while a reader follows them. The timekeeper in [Chapter 11, Time and timers](11-time-and-timers.md) is the canonical example of a safe use: its protected data is a set of scalar fields and a clocksource pointer that is stable for the lifetime of the read.
 
 ### 12.2.5 `atomic_t`, `atomic64_t`, and `refcount_t`
 
-The simplest shared integer is `atomic_t`, defined in `include/linux/types.h:182` as a structure with a single `int counter`. `atomic64_t` at `include/linux/types.h:188` holds a signed 64-bit `counter`. Both are typedefs over structures so that the compiler's type checking distinguishes atomic from ordinary operands.
+The simplest shared integer is `atomic_t`, defined in `include/linux/types.h:181-183` as a structure with a single `int counter`. `atomic64_t` at `include/linux/types.h:188` holds a signed 64-bit `counter`. Both are typedefs over structures so that the compiler's type checking distinguishes atomic from ordinary operands.
 
 The atomic API lives in `include/linux/atomic/atomic-instrumented.h`. The relaxed operations `atomic_read()`, `atomic_set()`, `atomic_add()`, `atomic_inc()`, and `atomic_dec()` guarantee only that the access itself is atomic; they do not order surrounding memory accesses. The acquire and release variants `atomic_read_acquire()` and `atomic_set_release()` add ordering. The read-modify-write operations `atomic_cmpxchg()` and `atomic_xchg()` map to the x86-64 `lock cmpxchg` and `xchg` instructions in `arch/x86/include/asm/cmpxchg.h`, which are fully ordered on x86-64.
 
@@ -230,7 +230,7 @@ The cost is that the writer must maintain two copies and the protected state mus
 
 There is also a reader/writer spinlock, `rwlock_t`, declared in `include/linux/rwlock.h`. It allows multiple concurrent readers and one exclusive writer, and like `spinlock_t` it does not sleep. Its read and write acquisition macros are `read_lock()` and `write_lock()`, with the usual `irqsave` and `bh` variants. The implementation is architecture-specific on x86-64 because the queued rwlock must encode reader and writer state in a single word without losing either group of waiters.
 
-The kernel generally prefers `struct rw_semaphore` over `rwlock_t`, and the reason is the real-time split. Under `CONFIG_PREEMPT_RT`, `spinlock_t` and `rwlock_t` both become preemptible priority-inheritance locks, while `raw_spinlock_t` remains a true spinning lock. That transformation is why the kernel distinguishes the two types even in a build where they behave identically: source code that might need to be correct under real-time must choose the right one. Since `CONFIG_PREEMPT_RT` is not set in the reference build, the distinction is invisible at runtime but visible in the type definitions at `include/linux/spinlock_types.h:16` and in the use of `struct raw_spinlock` for the low-level scheduler and interrupt paths.
+The kernel generally prefers `struct rw_semaphore` over `rwlock_t`, and the reason is the real-time split. Under `CONFIG_PREEMPT_RT`, `spinlock_t` and `rwlock_t` both become preemptible priority-inheritance locks, while `raw_spinlock_t` remains a true spinning lock. That transformation is why the kernel distinguishes the two types even in a build where they behave identically: source code that might need to be correct under real-time must choose the right one. Since `CONFIG_PREEMPT_RT` is not set in the reference build, the distinction is invisible at runtime but visible in the type definitions at `include/linux/spinlock_types.h:17-29` and in the use of `struct raw_spinlock` for the low-level scheduler and interrupt paths.
 
 ### 12.3.7 Atomic read-modify-write and compare-and-exchange
 

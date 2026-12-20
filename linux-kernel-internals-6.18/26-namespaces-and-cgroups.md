@@ -354,8 +354,8 @@ That rule is especially useful for the two primitives in this chapter. A reader 
 | `CONFIG_UTS_NS` | enabled by `default y` | `init/Kconfig:1357-1361` |
 | `CONFIG_TIME_NS` | enabled by `default y` | `init/Kconfig:1363-1368`; depends on `GENERIC_GETTIMEOFDAY` selected at `arch/x86/Kconfig:183` |
 | `CONFIG_IPC_NS` | enabled by `default y` | `init/Kconfig:1372-1375`; `CONFIG_SYSVIPC=y` and `CONFIG_POSIX_MQUEUE=y` at defconfig:2-3 |
-| `CONFIG_PID_NS` | enabled by `default y` | `init/Kconfig:1384-1387` |
-| `CONFIG_NET_NS` | enabled by `default y` | `init/Kconfig:1389-1392`; `CONFIG_NET=y` at defconfig:63 |
+| `CONFIG_PID_NS` | enabled by `default y` | `init/Kconfig:1394-1397` |
+| `CONFIG_NET_NS` | enabled by `default y` | `init/Kconfig:1402-1405`; `CONFIG_NET=y` at defconfig:63 |
 | `CONFIG_USER_NS` | NOT SET | `default n` at `init/Kconfig:1380-1382`; absent from defconfig; no `select USER_NS` |
 | Mount namespace | no standalone symbol | no `CONFIG_MNT_NS` exists in 6.18 |
 | Cgroup namespace | no standalone symbol | `namespace.o` unconditional under `CONFIG_CGROUPS` at `kernel/cgroup/Makefile:2` |

@@ -384,7 +384,7 @@ The following polarities were read directly, not inferred from which branch look
 - `mm/memory-tiers.c:54` opens `#ifdef CONFIG_NUMA_BALANCING`; the real `folio_use_access_time()` at `:65` is not compiled. `include/linux/mm.h:1745` supplies the compiled inline stub returning false.
 - `mm/memory-tiers.c:72` and `:276` open `CONFIG_MIGRATION` branches; the real `node_demotion`, `node_is_toptier()`, `node_get_allowed_targets()`, and `next_demotion_node()` are compiled. The empty `establish_demotion_targets()` stub at `:511` is not.
 - `mm/memory-tiers.c:932-933` nests `CONFIG_MIGRATION` and `CONFIG_SYSFS`; the demotion sysfs attribute is compiled because migration is enabled and `CONFIG_SYSFS` defaults to y.
-- `mm/memory-tiers.c:903` guards only the `node_demotion` allocation with `CONFIG_MIGRATION`; tier registration itself is unconditional within this file, which is built under `CONFIG_NUMA`.
+- `mm/memory-tiers.c:904-908` guards only the `node_demotion` allocation with `CONFIG_MIGRATION`; tier registration itself is unconditional within this file, which is built under `CONFIG_NUMA`.
 
 ### 17.5.3 Naming rules for readers
 

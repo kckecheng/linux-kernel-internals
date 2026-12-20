@@ -109,7 +109,7 @@ The fields divide naturally into groups.
 
 **Concurrency state.** When `CONFIG_PER_VMA_LOCK` is enabled, `vm_lock_seq` and `vm_refcnt` support a per-VMA read lock. `lock_vma_under_rcu()` at `mm/mmap_lock.c:224` combines an RCU lookup with acquisition of that lock, allowing a fault on one VMA to proceed while another VMA is being modified. In the reference build this option is enabled: its Kconfig definition at `mm/Kconfig:1328-1331` is `def_bool y` with dependencies satisfied on x86-64 because `arch/x86/Kconfig:30` selects `ARCH_SUPPORTS_PER_VMA_LOCK`. Writers still require the mmap write lock first, which is why `vma_end_read()` at `include/linux/mmap_lock.h:180` is the cheap counterpart to a read-side entry.
 
-**Reverse mapping and sharing.** `anon_vma_chain` and `anon_vma` connect an anonymous or privately-COW'd VMA to the reverse-mapping structures used when a folio must be located or unmapped. `shared.rb` places file-backed shared VMAs in the address space's interval tree. The details of reverse mapping belong to reclaim and are owned by [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md); this chapter needs only to know that these fields exist and that VMA merge code must preserve them.
+**Reverse mapping and sharing.** `anon_vma_chain` and `anon_vma` connect an anonymous or privately-COW'd VMA to the reverse-mapping structures used when a folio must be located or unmapped. `shared.rb` places file-backed shared VMAs in the address space's interval tree. The details of reverse mapping belong to reclaim and are owned by [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md); see [section 16.2.11, "Reverse mapping: how a folio finds its PTEs"](16-reclaim-and-swap.md#16211-reverse-mapping-how-a-folio-finds-its-ptes) for the structures and walks behind these two fields. This chapter needs only to know that the fields exist and that VMA merge code must preserve them.
 
 **Behavior.** `vm_ops` points to a `struct vm_operations_struct`, discussed below, whose callbacks supply fault behavior for file and device mappings. `vm_pgoff` is the file offset in page-size units, `vm_file` is the mapped file or NULL for anonymous VMAs, and `vm_private_data` is driver-private state. `vm_userfaultfd_ctx` attaches an interposition context to the VMA, and the optional `anon_name` field carries a name for otherwise anonymous mappings.
 
@@ -121,7 +121,7 @@ Flags are not written directly. `vm_flags_init()` at `include/linux/mm.h:783`, `
 
 ### 15.2.3 `struct vm_operations_struct`: per-mapping behavior
 
-Defined at `include/linux/mm.h:607`, `struct vm_operations_struct` is the method table that distinguishes a plain anonymous VMA from a file mapping, a device mapping, or a special mapping such as a hugetlbfs file. Its most important members for this chapter are:
+Defined at `include/linux/mm.h:613`, `struct vm_operations_struct` is the method table that distinguishes a plain anonymous VMA from a file mapping, a device mapping, or a special mapping such as a hugetlbfs file. Its most important members for this chapter are:
 
 - `fault`, called for a non-huge file-backed fault,
 - `huge_fault`, called when a filesystem or driver supplies a huge page directly,
