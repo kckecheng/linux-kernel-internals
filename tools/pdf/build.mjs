@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, loadManifest } from './src/config.mjs';
 import { buildAnchorMap } from './src/headings.mjs';
@@ -32,30 +32,42 @@ function createReader(config) {
  * @returns {void}
  */
 function selfCheck(config, targets, headingCount) {
+  // verify.py 以 toolsPdfDir 为 cwd 运行；相对路径会按该目录解析而指向错误位置。
+  // 统一转成绝对路径，再交给自检与产物删除，确保任何调用 cwd 下都一致。
+  const outPath = resolve(config.outPath);
+  const manifestPath = resolve(config.manifestPath);
   const targetsFile = join(tmpdir(), `pdf-book-targets-${process.pid}.json`);
+  let failure = null;
   try {
     writeFileSync(targetsFile, JSON.stringify(targets), 'utf8');
     const verify = spawnSync(
       'python',
       [
         join(toolsPdfDir, 'verify.py'),
-        config.outPath,
-        config.manifestPath,
+        outPath,
+        manifestPath,
         '--expected-links', String(targets.length),
         '--expected-targets', targetsFile,
         '--headings', String(headingCount),
       ],
       { cwd: toolsPdfDir, encoding: 'utf8' },
     );
-    if (verify.error) throw verify.error;
     if (verify.stdout) process.stdout.write(verify.stdout);
-    if (verify.status !== 0) {
+    // 自检失败与 spawn 失败走同一清理分支，未验证的 PDF 不得留在磁盘上。
+    if (verify.error) {
+      failure = `无法运行自检: ${verify.error.message}`;
+    } else if (verify.status !== 0) {
       if (verify.stderr) process.stderr.write(verify.stderr);
-      if (existsSync(config.outPath)) rmSync(config.outPath, { force: true });
-      throw new Error(`自检未通过，已删除产物: ${config.outPath}`);
+      failure = `自检未通过（退出码 ${verify.status}）`;
     }
+  } catch (error) {
+    failure = `自检异常: ${error.message}`;
   } finally {
     if (existsSync(targetsFile)) rmSync(targetsFile, { force: true });
+  }
+  if (failure !== null) {
+    if (existsSync(outPath)) rmSync(outPath, { force: true });
+    throw new Error(`${failure}，已删除产物: ${outPath}`);
   }
 }
 

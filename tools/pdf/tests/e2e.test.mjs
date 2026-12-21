@@ -65,3 +65,24 @@ test('以不同书稿根目录运行构建入口可生成 PDF 并通过自检', 
   expect(verify.status).toBe(0);
   expect(verify.stdout).toContain('自检通过');
 }, 180000);
+
+test('从非 tools/pdf 目录以相对 --root 运行构建入口仍通过自检', () => {
+  // 复现评审缺陷：verify.py 以 tools/pdf 为 cwd 运行，若入口把相对路径原样传入，
+  // 清单与产物路径会被解析到错误位置，自检失败并误删有效 PDF。
+  const worktreeRoot = dirname(dirname(toolsPdfDir));
+  const relRoot = 'tools/pdf/tests/fixtures/mini-book';
+  const relOut = `${relRoot}/build/mini-relative.pdf`;
+  const absOut = join(worktreeRoot, relOut);
+  rmSync(absOut, { force: true });
+
+  const r = spawnSync(
+    'bun',
+    ['run', join(toolsPdfDir, 'build.mjs'), '--root', relRoot, '--title', 'Mini Relative', '--out', relOut],
+    { cwd: worktreeRoot, encoding: 'utf8' },
+  );
+  if (r.error) throw r.error;
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain('自检通过');
+  expect(r.stdout).toContain('构建完成');
+  expect(existsSync(absOut)).toBe(true);
+}, 180000);
