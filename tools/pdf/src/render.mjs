@@ -1,7 +1,7 @@
 // HTML 渲染：按清单顺序渲染章节，生成标题页、可点击目录并注入 Mermaid 运行时。
 
 import MarkdownIt from 'markdown-it';
-import { scanHeadings } from './headings.mjs';
+import { headingSlug, scanHeadings } from './headings.mjs';
 import { rewriteLinks } from './links.mjs';
 import { MERMAID_RUNTIME } from './mermaid-runtime.mjs';
 
@@ -138,28 +138,65 @@ function resolveAnchors(chapter, headings, anchorMap) {
 }
 
 /**
- * 渲染单章正文：改写链接、注入标题 id、转换 mermaid 围栏。
+ * 按 token 的 inline.content 推导 slug，与扫描结果按 slug 精确匹配锚点。
+ * 不再按出现顺序配对：围栏内井号行、setext 标题等此前会造成位置偏移、静默错配。
+ * 先断言数量一致，再逐个按 slug 取 anchorMap 中的锚点，任何不一致都抛错而非静默串位。
+ * @param {object[]} tokens markdown-it 解析后的 token 列表
+ * @param {import('./headings.mjs').Heading[]} headings 本章扫描到的标题
+ * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
+ * @param {import('./config.mjs').Chapter} chapter 章节条目（错误信息定位）
+ * @returns {void}
+ */
+export function matchHeadingAnchors(tokens, headings, anchorMap, chapter) {
+  const file = chapter.file;
+  const headingTokens = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.type !== 'heading_open') continue;
+    const level = Number(token.tag.slice(1));
+    if (level < 1 || level > 4) continue;
+    headingTokens.push({ token, index });
+  }
+
+  if (headingTokens.length !== headings.length) {
+    throw new Error(
+      `标题数量不一致: ${file}（扫描 ${headings.length}，渲染 ${headingTokens.length}）`,
+    );
+  }
+
+  // 用剩余集合保证一一对应：数量相等但两个 token 命中同一 slug 也不允许静默串位。
+  const remaining = new Set(headings.map(heading => heading.slug));
+  for (const { token, index } of headingTokens) {
+    const level = Number(token.tag.slice(1));
+    const inline = tokens[index + 1];
+    const content = inline !== undefined && inline.type === 'inline' ? inline.content : '';
+    const slug = headingSlug(content);
+    if (!remaining.has(slug)) {
+      throw new Error(`标题锚点匹配失败: ${file}（slug「${slug}」未在扫描结果中或重复命中）`);
+    }
+    remaining.delete(slug);
+    // H1 用章锚点（<file> 键），其余用 <file>#<slug> 键；与 resolveAnchors 保持一致。
+    const key = level === 1 ? file : `${file}#${slug}`;
+    if (!anchorMap.has(key)) {
+      throw new Error(`缺少标题锚点: ${file}（键「${key}」）`);
+    }
+    token.attrSet('id', anchorMap.get(key));
+  }
+}
+
+/**
+ * 渲染单章正文：改写链接、按 slug 注入标题 id、转换 mermaid 围栏。
  * @param {string} markdown 原始 Markdown
  * @param {import('./config.mjs').Chapter} chapter 章节条目
- * @param {string[]} anchors 与标题一一对应的锚点
+ * @param {import('./headings.mjs').Heading[]} headings 本章扫描到的标题
  * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
  * @param {MarkdownIt} md markdown-it 实例
  * @returns {string} 章节 HTML
  */
-function renderChapter(markdown, chapter, anchors, anchorMap, md) {
+function renderChapter(markdown, chapter, headings, anchorMap, md) {
   const rewritten = rewriteLinks(markdown, chapter.file, anchorMap);
   const tokens = md.parse(rewritten, {});
-  let index = 0;
-
-  for (const token of tokens) {
-    if (token.type !== 'heading_open') continue;
-    const level = Number(token.tag.slice(1));
-    if (level < 1 || level > 4) continue;
-    const anchor = anchors[index];
-    index += 1;
-    if (anchor !== undefined) token.attrSet('id', anchor);
-  }
-
+  matchHeadingAnchors(tokens, headings, anchorMap, chapter);
   return md.renderer.render(tokens, md.options, {});
 }
 
@@ -227,7 +264,7 @@ export function renderBook(chapters, config, anchorMap, read) {
         .map(({ heading, anchor }) => ({ text: heading.text, anchor })),
     );
 
-    body.push(`<section class="chapter">\n${renderChapter(markdown, chapter, anchors, anchorMap, md)}</section>`);
+    body.push(`<section class="chapter">\n${renderChapter(markdown, chapter, headings, anchorMap, md)}</section>`);
   }
 
   const subtitle = config.subtitle === null || config.subtitle === undefined

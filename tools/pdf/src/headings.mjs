@@ -32,10 +32,27 @@ export function slugify(text) {
     .replace(HYPHEN_RUN, '-');
 }
 
+/**
+ * 由标题的 Markdown 原文推导 slug；渲染端从 token 的 inline.content 调用同一函数，
+ * 保证扫描与渲染得到一致的 slug，从而可按 slug 精确匹配锚点。
+ * @param {string} text 标题原文（含行内标记）
+ * @returns {string} slug
+ */
+export function headingSlug(text) {
+  return slugify(stripInlineMarkup(text));
+}
+
 // 章节锚点：两位补零的 ch<NN>。
 function chapterAnchor(number) {
   return `ch${String(number).padStart(2, '0')}`;
 }
+
+// 围栏起始/闭合：行首最多三个空格，反引号或波浪线三个以上。
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+// ATX 标题与 setext 下划线；与 markdown-it 的识别保持一致。
+const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.+)$/;
+const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 
 // 单下划线强调：开下划线必须位于行首、空白或开括号/开标点之后，
 // 闭下划线必须位于行尾、空白或闭括号/句读之前；因此 vm_area_struct 这类
@@ -57,6 +74,8 @@ function stripInlineMarkup(raw) {
 
 /**
  * 逐行扫描 H1-H4 标题并生成锚点；同章内 slug 重复即抛错。
+ * 跳过围栏代码块（``` / ~~~）内的井号行；识别 setext 标题（下划线的 = / - 形式），
+ * 与 markdown-it 的标题识别保持一致，避免扫描与渲染错位。
  * @param {string} markdown 章节 Markdown 文本
  * @param {number} chapterNumber 章节编号
  * @returns {Heading[]} 标题列表（按出现顺序）
@@ -64,22 +83,60 @@ function stripInlineMarkup(raw) {
 export function scanHeadings(markdown, chapterNumber) {
   const headings = [];
   const seen = new Set();
+  const lines = String(markdown).split(/\r?\n/);
+  let fence = null;
 
-  for (const line of String(markdown).split(/\r?\n/)) {
-    const match = /^(#{1,4})\s+(.+)$/.exec(line);
-    if (!match) continue;
-
-    const level = match[1].length;
-    const text = stripInlineMarkup(match[2]);
+  /**
+   * 记录一个标题并检查同章 slug 重复。
+   * @param {number} level 标题层级（1-4）
+   * @param {string} raw 标题原文
+   * @returns {void}
+   */
+  const add = (level, raw) => {
+    if (level < 1 || level > 4) return;
+    const text = stripInlineMarkup(raw);
     const slug = slugify(text);
-
     if (seen.has(slug)) {
       throw new Error(`重复标题: 第 ${chapterNumber} 章出现相同 slug「${slug}」（${text}）`);
     }
     seen.add(slug);
-
     const anchor = level === 1 ? chapterAnchor(chapterNumber) : `h-${chapterNumber}-${slug}`;
     headings.push({ level, text, slug, anchor });
+  };
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+
+    if (fence !== null) {
+      const close = FENCE_CLOSE.exec(line);
+      if (close !== null && close[1][0] === fence.marker && close[1].length >= fence.length) {
+        fence = null;
+      }
+      continue;
+    }
+
+    const open = FENCE_OPEN.exec(line);
+    if (open !== null) {
+      fence = { marker: open[1][0], length: open[1].length };
+      continue;
+    }
+
+    const atx = ATX_HEADING.exec(line);
+    if (atx !== null) {
+      add(atx[1].length, atx[2]);
+      continue;
+    }
+
+    // setext：标题文本在上一行，下划线在当前行；当前行作为下划线时本行不产生标题。
+    const underline = SETEXT_UNDERLINE.exec(line);
+    if (underline !== null && index > 0) {
+      const previous = lines[index - 1];
+      // 上一行必须是非空、非围栏、非 ATX 标题的普通文本行。
+      if (previous.trim() !== '' && ATX_HEADING.exec(previous) === null
+          && FENCE_OPEN.exec(previous) === null && SETEXT_UNDERLINE.exec(previous) === null) {
+        add(underline[1][0] === '=' ? 1 : 2, previous);
+      }
+    }
   }
 
   return headings;

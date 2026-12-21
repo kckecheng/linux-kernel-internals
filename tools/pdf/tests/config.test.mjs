@@ -24,3 +24,17 @@ test('loadManifest 读取清单并保持顺序', () => {
   expect(chapters.map(c => c.number)).toEqual([1, 2]);
   expect(chapters[0].part).toBe('I — Fixture');
 });
+
+test('loadManifest 传入 root 时按 root 解析章节文件（清单可位于任意目录）', () => {
+  // 清单在 <root> 根目录而非 <root>/tools 下；章节文件仍须相对 --root 解析。
+  const manifest = 'tests/fixtures/mini-book/alt-manifest.json';
+  const root = 'tests/fixtures/mini-book';
+  const chapters = loadManifest(manifest, root);
+  expect(chapters.map(c => c.file)).toEqual(['01-first-chapter.md', '02-second-chapter.md']);
+  expect(chapters.map(c => c.number)).toEqual([1, 2]);
+});
+
+test('loadManifest 不传 root 时仍从清单路径推导书稿根目录', () => {
+  const chapters = loadManifest('tests/fixtures/mini-book/tools/chapters.json');
+  expect(chapters.map(c => c.file)).toEqual(['01-first-chapter.md', '02-second-chapter.md']);
+});

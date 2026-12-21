@@ -78,7 +78,7 @@ function selfCheck(config, targets, headingCount) {
  */
 async function build(argv) {
   const config = loadConfig(argv);
-  const chapters = loadManifest(config.manifestPath);
+  const chapters = loadManifest(config.manifestPath, config.root);
   const read = createReader(config);
 
   const anchorMap = buildAnchorMap(chapters, read);

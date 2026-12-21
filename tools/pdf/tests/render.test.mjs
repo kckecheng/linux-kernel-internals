@@ -1,5 +1,7 @@
 import { test, expect } from 'bun:test';
-import { renderBook } from '../src/render.mjs';
+import MarkdownIt from 'markdown-it';
+import { renderBook, matchHeadingAnchors } from '../src/render.mjs';
+import { scanHeadings } from '../src/headings.mjs';
 
 const chapters = [{ number: 1, file: '01-first-chapter.md', title: 'First chapter', part: 'I — Fixture' }];
 const config = { root: '', manifestPath: '', outPath: '', title: 'Mini Book', subtitle: null, tocDepth: 2, headed: false };
@@ -80,4 +82,56 @@ test('renderBook 的 headingCount 与 internalLinkCount 与 HTML 一致', () => 
   expect(result.internalLinkCount).toBe((result.html.match(/<a href="#/g) ?? []).length);
   expect(result.headingCount).toBe(4);
   expect(result.internalLinkCount).toBe(4);
+});
+
+test('renderBook 不为围栏内井号行生成标题 id', () => {
+  const localMap = new Map([
+    ['01-first-chapter.md', 'ch01'],
+    ['01-first-chapter.md#11-real', 'h-1-11-real'],
+  ]);
+  const read = () => [
+    '# Chapter 1: First chapter',
+    '```',
+    '# Fake heading',
+    '```',
+    '## 1.1 Real',
+    '',
+  ].join('\n');
+  const { html } = renderBook(chapters, config, localMap, read);
+  expect(html).not.toContain('Fake heading</h');
+  expect(html).toContain('<h2 id="h-1-11-real">1.1 Real</h2>');
+});
+
+test('renderBook 为 setext 标题注入锚点', () => {
+  const localMap = new Map([
+    ['01-first-chapter.md', 'ch01'],
+    ['01-first-chapter.md#a-section', 'h-1-a-section'],
+  ]);
+  const read = () => '# Chapter 1: First chapter\n\nA section\n---------\n';
+  const { html, headingCount } = renderBook(chapters, config, localMap, read);
+  expect(headingCount).toBe(2);
+  expect(html).toContain('<h2 id="h-1-a-section">A section</h2>');
+});
+
+test('matchHeadingAnchors 数量不一致时抛错', () => {
+  const md = new MarkdownIt();
+  const tokens = md.parse('# Chapter 1: First chapter\n## 1.1 One\n', {});
+  const headings = scanHeadings('# Chapter 1: First chapter\n', 1);
+  const anchorMap = new Map([['01-first-chapter.md', 'ch01']]);
+  expect(() => matchHeadingAnchors(tokens, headings, anchorMap, chapters[0]))
+    .toThrow(/标题数量不一致/);
+});
+
+test('matchHeadingAnchors 按 slug 精确匹配而非位置', () => {
+  const md = new MarkdownIt();
+  const source = '# Chapter 1: First chapter\n## 1.1 Real section\n';
+  const tokens = md.parse(source, {});
+  const headings = scanHeadings(source, 1);
+  const anchorMap = new Map([
+    ['01-first-chapter.md', 'ch01'],
+    ['01-first-chapter.md#11-real-section', 'h-1-11-real-section'],
+  ]);
+  expect(() => matchHeadingAnchors(tokens, headings, anchorMap, chapters[0])).not.toThrow();
+  const h2Open = tokens.find((t, i) => t.type === 'heading_open' && tokens[i + 1]?.content === '1.1 Real section');
+  expect(h2Open.attrGet('id')).toBe('h-1-11-real-section');
 });

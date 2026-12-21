@@ -119,9 +119,10 @@ export function loadConfig(argv) {
 /**
  * 读取并校验章节清单。
  * @param {string} path 清单文件路径
+ * @param {string} [root] 书稿根目录；提供时章节文件相对它解析，否则从清单路径推导
  * @returns {Chapter[]} 章节列表（保持清单顺序）
  */
-export function loadManifest(path) {
+export function loadManifest(path, root) {
   let data;
   try {
     data = JSON.parse(readFileSync(path, 'utf8'));
@@ -132,8 +133,10 @@ export function loadManifest(path) {
     throw new Error(`清单必须为非空数组: ${path}`);
   }
 
-  // 清单位于 <root>/tools/chapters.json，章节文件相对书稿根目录 <root> 存放。
-  const bookRoot = dirnamePosix(dirnamePosix(path));
+  // 章节文件相对书稿根目录存放：优先用显式 --root，否则兼容旧行为从清单路径推导。
+  const bookRoot = root === undefined || root === null || root === ''
+    ? dirnamePosix(dirnamePosix(path))
+    : root;
   const seen = new Set();
   let previous = -Infinity;
 

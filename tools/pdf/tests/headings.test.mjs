@@ -33,3 +33,29 @@ test('scanHeadings 去掉单下划线强调但保留标识符下划线', () => {
   expect(hs[0].text).toBe('15.2 the description: a struct vm_area_struct');
   expect(hs[0].slug).toBe('152-the-description-a-struct-vm_area_struct');
 });
+
+test('scanHeadings 跳过围栏代码块中的井号行', () => {
+  const md = [
+    '# Chapter 1: First chapter',
+    '```',
+    '# Not a heading',
+    '## Neither is this',
+    '```',
+    '~~~',
+    '#### Nor this',
+    '~~~',
+    '## 1.1 Real section',
+  ].join('\n');
+  const hs = scanHeadings(md, 1);
+  expect(hs.map(h => h.text)).toEqual(['Chapter 1: First chapter', '1.1 Real section']);
+  expect(hs.map(h => h.level)).toEqual([1, 2]);
+});
+
+test('scanHeadings 识别 setext 标题并生成锚点', () => {
+  const md = 'Chapter 1: First chapter\n=========================\n\nA section\n---------\n';
+  const hs = scanHeadings(md, 1);
+  expect(hs.map(h => h.level)).toEqual([1, 2]);
+  expect(hs.map(h => h.text)).toEqual(['Chapter 1: First chapter', 'A section']);
+  expect(hs[0].anchor).toBe('ch01');
+  expect(hs[1].anchor).toBe('h-1-a-section');
+});
