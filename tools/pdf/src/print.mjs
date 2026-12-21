@@ -3,7 +3,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -70,13 +70,17 @@ function injectMermaidBundle(html) {
 export async function printPdf(html, config, assetsDir) {
   const bundle = resolveMermaidBundle(assetsDir);
   const tempDir = mkdtempSync(join(tmpdir(), 'pdf-book-'));
+  // 绝对路径无 .. 段，规避 Bun/Playwright 在 Windows 下 recursive mkdir 的 EEXIST 问题。
+  const outPath = resolve(config.outPath);
 
   let browser;
   try {
     const htmlPath = join(tempDir, 'index.html');
     copyFileSync(bundle, join(tempDir, MERMAID_BUNDLE));
     writeFileSync(htmlPath, injectMermaidBundle(html), 'utf8');
-    mkdirSync(dirname(config.outPath), { recursive: true });
+    // 先判存在再创建，保证构建命令可重复执行。
+    const outDir = dirname(outPath);
+    if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
     browser = await chromium.launch({ channel: 'chrome', headless: !config.headed });
     const page = await browser.newPage();
@@ -99,7 +103,7 @@ export async function printPdf(html, config, assetsDir) {
 
     await page.pdf({
       ...buildPrintOptions(),
-      path: config.outPath,
+      path: outPath,
       // Chrome 的 generateDocumentOutline 仅在生成带标签 PDF 时才真正写入 /Outlines。
       tagged: true,
       // Chrome 默认页眉含标题与日期，置空只保留由 footerTemplate 输出的页码。
