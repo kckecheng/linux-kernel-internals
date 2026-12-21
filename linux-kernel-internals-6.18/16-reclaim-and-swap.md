@@ -183,6 +183,8 @@ When eviction actually proceeds, `try_to_unmap_one()` at `mm/rmap.c:1865` visits
 
 The practical lesson is that reverse mapping is not an optimization layered on top of reclaim; it is the bridge between the reclaim subsystem's physical view and the address-space subsystem's virtual view. Chapter 15 owns the VMA fields and the rule that split/merge code must preserve them. This chapter owns the folio-side walks that turn those fields into the answers reclaim needs: who references this folio, has it been used, and which page-table entries must change when it moves.
 
+## 16.3 Control flow through named functions
+
 ### 16.3.1 From allocation pressure to reclaim
 
 The normal entry into reclaim is an allocation that cannot be satisfied at an acceptable watermark. The page allocator checks zones, sets `sc->order` and `sc->reclaim_idx`, and calls `wakeup_kswapd()` at `mm/vmscan.c:7407` for background reclaim. `kswapd_run()` at `mm/vmscan.c:7494` creates one kernel thread per node, and `kswapd()` at `mm/vmscan.c:7326` is its body. If allocation context permits sleeping, the allocator can also call `try_to_free_pages()` at `mm/vmscan.c:6612` directly; that is direct reclaim, charged to the allocating process.

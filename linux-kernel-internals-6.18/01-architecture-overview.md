@@ -212,9 +212,9 @@ The defconfig sets several options that shape default behavior in ways a later c
 
 ### 1.5.3 Features with no explicit defconfig line
 
-The following table is the canonical config-label reference for this book. Every keyword that triggers a configuration requirement in the validator is listed here with its exact symbol and its default state. Later chapters link back to this table rather than redefining the states.
+The following table is the canonical config-label reference for this book. Every keyword that triggers a configuration requirement in the validator is listed here with its exact symbol and whether it appears as an explicit line in the reference defconfig. Later chapters link back to this table rather than redefining the states.
 
-| Capability | Exact symbol | Default in `arch/x86/configs/x86_64_defconfig` | Owning chapter |
+| Capability | Exact symbol | Explicit line in `arch/x86/configs/x86_64_defconfig` | Owning chapter |
 |---|---|---|---|
 | Multi-gen LRU reclaim (MGLRU) | `CONFIG_LRU_GEN` | absent | [16 — Reclaim and swap](16-reclaim-and-swap.md) |
 | DAMON | `CONFIG_DAMON` | absent | [16 — Reclaim and swap](16-reclaim-and-swap.md) |
@@ -231,7 +231,7 @@ The following table is the canonical config-label reference for this book. Every
 
 The practical consequence of this table is that a stock 6.18 x86_64 defconfig build uses the traditional active/inactive LRU rather than MGLRU, enables io_uring by default through its Kconfig `default y` even though the defconfig has no explicit `CONFIG_IO_URING` line, has no BPF program loader, no KVM, no real-time preemption, no XFS or btrfs or overlayfs, no user shadow stack, no KASAN, and no Rust code. Every one of those mechanisms is still documented in this book, because the source tree defines capability and readers will encounter these features in distribution kernels. The label tells the reader which behavior is the default and which requires a different build.
 
-Here "absent" describes only the defconfig input column, not the resolved build state. `config IO_URING` at `init/Kconfig:1837-1840` carries `default y`, so omitting it from `arch/x86/configs/x86_64_defconfig` still leaves io_uring enabled in the reference build; Section 1.5.1 explains that resolution rule. The BPF case is genuinely different: `CONFIG_BPF_SYSCALL` is `default n` at `kernel/bpf/Kconfig:27,37` (`config` at `:27`, `default n` at `:37`), so the claim that there is no BPF program loader remains correct. For any feature, the authoritative account of the running kernel is its `.config` rather than the defconfig input.
+Here "absent" describes only the defconfig input column, not the resolved build state. `config IO_URING` at `init/Kconfig:1837-1840` carries `default y`, so omitting it from `arch/x86/configs/x86_64_defconfig` still leaves io_uring enabled in the reference build; Section 1.5.1 explains that resolution rule. The BPF row follows the same split between symbol and build state: core `CONFIG_BPF` support is enabled through the `CONFIG_NET=y` select at `net/Kconfig:6-10`, while `CONFIG_BPF_SYSCALL` is `default n` at `kernel/bpf/Kconfig:27,37` (`config` at `:27`, `default n` at `:37`), so the claim that there is no BPF program loader remains correct. For any feature, the authoritative account of the running kernel is its `.config` rather than the defconfig input.
 
 A second consequence concerns the ownership table. Each gated feature has one chapter that explains it in full, and that chapter repeats the exact symbol and default state at the point of explanation. This chapter does not duplicate those explanations; it only fixes the labels.
 

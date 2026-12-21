@@ -75,10 +75,10 @@ The chapters follow a bottom-up path: start with the foundations and hardware ba
 
 ## Validation
 
-Run the whole-book validator from the repository root:
+Run the whole-book validator from the workspace root (`D:/UTLK`):
 
 ```
-python tools/validate.py --all
+python linux-kernel-internals-6.18/tools/validate.py --all
 ```
 
-It checks every manifest chapter and this index. Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,678.
+It checks every manifest chapter and this index. Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,712.
