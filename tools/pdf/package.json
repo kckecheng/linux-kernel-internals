@@ -1,0 +1,14 @@
+{
+  "name": "pdf-book-build",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "15.1.1",
+    "mermaid": "13.0.0",
+    "playwright": "1.66.1"
+  }
+}

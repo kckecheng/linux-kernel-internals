@@ -11,3 +11,8 @@ __pycache__/
 
 # 隔离工作树
 .worktrees/
+
+# PDF 构建工具生成物与依赖
+tools/pdf/build/
+tools/pdf/tests/fixtures/mini-book/build/
+tools/pdf/node_modules/
