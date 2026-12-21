@@ -18,7 +18,7 @@ const title = 'Mini Book';
 
 /**
  * 独立复算渲染结果，供 verify.py 使用，避免直接信任入口打印的计数。
- * @returns {{config: object, manifestPath: string, expectedLinks: number, headingCount: number}}
+ * @returns {{config: object, manifestPath: string, uniqueTargets: string[], headingCount: number}}
  */
 function expected() {
   const config = loadConfig(['--root', root, '--title', title, '--out', out]);
@@ -29,7 +29,7 @@ function expected() {
   return {
     config,
     manifestPath: config.manifestPath,
-    expectedLinks: result.internalLinkCount,
+    uniqueTargets: [...new Set([...result.html.matchAll(/href="#([^"]+)"/g)].map(m => m[1]))],
     headingCount: result.headingCount,
   };
 }
@@ -47,7 +47,8 @@ test('以不同书稿根目录运行构建入口可生成 PDF 并通过自检', 
   expect(r.stdout).toContain('构建完成');
   expect(existsSync(out)).toBe(true);
 
-  // 独立复核：入口虽已自检，这里仍对真实 PDF 再跑一次 verify.py。
+  // 独立复核：入口虽已自检，这里仍对真实 PDF 再跑一次 verify.py，
+  // 以唯一目标数（而非原始注释数）为不变式。
   const want = expected();
   const verify = spawnSync(
     'python',
@@ -55,7 +56,7 @@ test('以不同书稿根目录运行构建入口可生成 PDF 并通过自检', 
       join(toolsPdfDir, 'verify.py'),
       out,
       want.manifestPath,
-      '--expected-links', String(want.expectedLinks),
+      '--expected-links', String(want.uniqueTargets.length),
       '--headings', String(want.headingCount),
     ],
     { cwd: toolsPdfDir, encoding: 'utf8' },

@@ -63,6 +63,19 @@ bun run build.mjs --root ../../linux-kernel-internals-6.18 \
 
 小节标题（`##`）进入目录并获得 `h-<N>-<slug>` 锚点；`###`、`####` 仅获得锚点。书内 `.md` 相对链接（可带 `#片段`）会被改写为 PDF 内部锚点；围栏代码块与行内代码中的链接原样保留。
 
+### Mermaid 源码规范化（仅内存）
+
+源书稿中有两类写法与 Mermaid 13 的解析器不兼容，渲染阶段在**内存中**做最小规范化，**不回写源 Markdown**：
+
+- `sequenceDiagram` 的消息行/注释行：把冒号之后说明文本里的分号 `;` 换成逗号 `,`（分号会被 Mermaid 当作语句分隔符，导致「Expected an arrow」错误）。只改消息/注释行冒号后的文本，其余分号（例如 flowchart 的 `classDef off stroke-dasharray: 5 5;`）原样保留。
+- 点号边标签 `|"." or ".."|` 换成文字标签 `|dot or dotdot|`，避免带引号标签的解析错误。
+
+该规范化由 `src/render.mjs` 的 `normalizeMermaidSource()` 完成，仅在 mermaid 围栏转为 `<div class="mermaid">` 时生效；源文件与清单不受影响。
+
+### 自检不变式
+
+`verify.py` 以**唯一内部链接目标集合**为判断依据，而非原始链接注释数：Chrome 会把跨行的同一链接拆成多条注释，原始注释数与渲染端 `href="#..."` 的实例数不一致。入口把渲染结果的唯一目标列表写入临时 JSON，经 `--expected-targets` 显式传给 `verify.py` 做集合精确比对；不传集合时退化为比对唯一目标数。`--expected-links` 语义为「唯一目标数」，原始注释数仅作信息打印。每条链接仍做目标有效性（孤立链接）检查。
+
 ## 复用方式
 
 1. 准备书稿目录，按清单格式写好 `tools/chapters.json` 与章节 Markdown。
@@ -79,8 +92,9 @@ bun run build.mjs --root ../../linux-kernel-internals-6.18 \
 2. 核对清单 `title` 与每章 H1 是否一致、章节文件是否存在、编号是否唯一递增。
 3. 核对 `.md` 交叉引用目标是否存在；改写失败会报出「源文件:行号」与原始目标。
 4. 若为「Mermaid 渲染失败」，检查对应 `mermaid` 围栏语法；打印阶段会显式报错。
-5. 手动复跑自检并对比计数：
-   `python verify.py <pdf> <manifest> --expected-links <n> --headings <count>`。
+5. 手动复跑自检并对比唯一目标数：
+   `python verify.py <pdf> <manifest> --expected-links <n> --headings <count>`；
+   若提示「目标集合不符」，用 `--expected-targets <targets.json>` 传入渲染端提取的唯一目标列表做精确比对。
 6. 确认本机已安装 Google Chrome 与 PyMuPDF；必要时用 `--headed` 观察浏览器渲染。
 
 ## 测试

@@ -68,11 +68,24 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='PDF 构建后自检')
     parser.add_argument('pdf', help='待检查的 PDF 路径')
     parser.add_argument('manifest', help='章节清单路径')
-    parser.add_argument('--expected-links', type=int, required=True, help='期望的内部链接数')
+    parser.add_argument('--expected-links', type=int, required=True,
+                        help='期望的唯一内部链接目标数（非原始注释数）')
+    parser.add_argument('--expected-targets', default=None,
+                        help='期望目标集合的 JSON 文件路径；提供时按集合精确比对')
     parser.add_argument('--headings', type=int, default=None, help='期望的最小大纲条目数')
     args = parser.parse_args(argv)
 
     chapter_titles = load_manifest(args.manifest)
+
+    expected_targets = None
+    if args.expected_targets is not None:
+        try:
+            data = json.loads(Path(args.expected_targets).read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            fail(f'读取期望目标集合失败: {args.expected_targets}（{exc}）')
+        if not isinstance(data, list) or any(not isinstance(item, str) for item in data):
+            fail(f'期望目标集合必须为字符串数组: {args.expected_targets}')
+        expected_targets = set(data)
 
     try:
         doc = fitz.open(args.pdf)
@@ -103,7 +116,10 @@ def main(argv=None):
                 outline_pages.add(entry[2] - 1)
         dests = named_destinations(doc)
 
+        # Chrome 会把跨行的同一链接拆成多条注释，原始注释数不可作为不变式。
+        # 真正稳定的是「唯一命名目标集合」：与渲染端 href="#..." 的目标一一对应。
         internal = []
+        actual_targets = set()
         orphans = []
         for page_index in range(page_count):
             for link in doc[page_index].get_links():
@@ -114,22 +130,29 @@ def main(argv=None):
                 target_ok = isinstance(target, int) and 0 <= target < page_count
                 name = link.get('nameddest')
                 if name:
+                    actual_targets.add(name)
                     anchor_ok = name in dests
                 else:
                     anchor_ok = target in outline_pages
                 if not target_ok or not anchor_ok:
                     orphans.append((page_index, name, target))
 
-        actual = len(internal)
-        if actual != args.expected_links:
-            fail(f'内部链接数不符：实际 {actual}，期望 {args.expected_links}')
+        if expected_targets is not None:
+            if actual_targets != expected_targets:
+                missing = sorted(expected_targets - actual_targets)
+                extra = sorted(actual_targets - expected_targets)
+                fail(f'内部链接目标集合不符：缺失 {missing}，多余 {extra}')
+        elif len(actual_targets) != args.expected_links:
+            fail(f'内部链接唯一目标数不符：实际 {len(actual_targets)}，期望 {args.expected_links}'
+                 f'（原始注释 {len(internal)} 条，仅作参考）')
         if orphans:
             detail = '、'.join(
                 f'第 {page + 1} 页 -> {name or f"第 {target} 页"}' for page, name, target in orphans[:10]
             )
             fail(f'发现 {len(orphans)} 条孤立内部链接（目标无对应大纲条目或锚点）：{detail}')
 
-    print(f'自检通过：PDF 共 {page_count} 页，大纲 {len(toc)} 项，内部链接 {actual} 条。')
+    print(f'自检通过：PDF 共 {page_count} 页，大纲 {len(toc)} 项，'
+          f'唯一内部链接目标 {len(actual_targets)} 个（原始注释 {len(internal)} 条）。')
     return 0
 
 

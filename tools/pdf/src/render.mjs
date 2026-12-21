@@ -11,6 +11,59 @@ const CHAPTER_PREFIX = /^Chapter\s+\d+\s*(?::|—|–)\s*/;
 // 目录只纳入 ## 小节；### 与 #### 仍获得锚点但不进入目录。
 const TOC_LEVEL = 2;
 
+// Mermaid 源码规范化常量：只修正两类与 Mermaid 13 不兼容的写法，全部在内存中完成，
+// 绝不回写源 Markdown。序列图的说明文本里分号会被当作语句分隔符，需换成逗号；
+// 箭头/Note 前缀用于精确识别「消息行」，避免误伤 classDef 等其他写法中的分号。
+const SEQUENCE_START = /^\s*sequenceDiagram\b/;
+const NOTE_PREFIX = /^\s*Note\s/;
+const SEQUENCE_ARROW = /-{1,2}[>)x]|<{1,2}-{1,2}>|[x)]-{1,2}/;
+const DOTS_LABEL = /\|"\."\s+or\s+"\.\."\|/g;
+
+/**
+ * 判断一行是否为序列图的消息或注释行（冒号前含箭头或以 Note 开头）。
+ * @param {string} line 单行文本
+ * @returns {boolean} 是否为消息/注释行
+ */
+function isSequenceMessageLine(line) {
+  const colon = line.indexOf(':');
+  if (colon === -1) return false;
+  const prefix = line.slice(0, colon);
+  return NOTE_PREFIX.test(prefix) || SEQUENCE_ARROW.test(prefix);
+}
+
+/**
+ * 在内存中规范化 Mermaid 围栏源码：
+ * 1. sequenceDiagram 的消息/注释行，仅把冒号之后的分号换成逗号；
+ * 2. 点号边标签 `|"." or ".."|` 换成文字标签 `|dot or dotdot|`。
+ * 其余内容原样保留，尤其不触碰 flowchart 的 `classDef ...;` 等合法分号。
+ * @param {string} content 原始围栏内容
+ * @returns {string} 规范化后的内容
+ */
+export function normalizeMermaidSource(content) {
+  const lines = String(content).split(/\r?\n/);
+  const first = lines.find(line => line.trim() !== '' && !line.trim().startsWith('%%'));
+  const isSequence = first !== undefined && SEQUENCE_START.test(first);
+
+  const normalized = lines.map(line => {
+    if (isSequence && isSequenceMessageLine(line)) {
+      const colon = line.indexOf(':');
+      return line.slice(0, colon + 1) + line.slice(colon + 1).replace(/;/g, ',');
+    }
+    return line;
+  });
+
+  return normalized.join('\n').replace(DOTS_LABEL, '|dot or dotdot|');
+}
+
+/**
+ * 从渲染后的 HTML 提取内部链接 href="#..." 的唯一目标名，保持首次出现顺序。
+ * @param {string} html 渲染后的 HTML
+ * @returns {string[]} 去重后的锚点名列表
+ */
+export function extractLinkTargets(html) {
+  return [...new Set([...String(html).matchAll(/<a href="#([^"]+)"/g)].map(match => match[1]))];
+}
+
 /**
  * 转义 HTML 特殊字符，供文本节点使用。
  * @param {string} text 原始文本
@@ -37,7 +90,8 @@ function createMarkdown() {
     const language = token.info.trim().split(/\s+/)[0];
     if (language === 'mermaid') {
       // mermaid.run() 读取 innerHTML 并解码实体，因此转义后的文本可被正确还原。
-      return `<div class="mermaid">${escapeHtml(token.content)}</div>\n`;
+      // 先做内存规范化：源书稿中两类 Mermaid 13 不兼容写法在渲染时修正，不改源文件。
+      return `<div class="mermaid">${escapeHtml(normalizeMermaidSource(token.content))}</div>\n`;
     }
     return defaultFence(tokens, index, options, env, self);
   };
