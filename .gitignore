@@ -8,3 +8,6 @@ _extract/
 *.pyc
 __pycache__/
 *.part
+
+# 隔离工作树
+.worktrees/
