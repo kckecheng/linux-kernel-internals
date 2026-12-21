@@ -304,16 +304,16 @@ sequenceDiagram
     W->>S: synchronize_rcu() enqueues on srs_next
     S->>G: wake via gp_wq / rcu_gp_kthread_wake()
     G->>G: rcu_gp_init(): gp_seq++, set qsmask bits
-    Note over G,C1: Grace period in progress; each CPU must report a quiescent state
+    Note over G,C1: Grace period in progress, each CPU must report a quiescent state
     C0->>C0: rcu_read_lock() ... rcu_read_unlock()
     C0->>K: rcu_check_quiescent_state() observes QS
     K->>G: rcu_report_qs_rdp() -> rcu_report_qs_rnp() clears CPU 0 bit
     C1->>C1: rcu_read_lock() ... still inside critical section
     C1->>C1: context switch / RCU quiescent state
     C1->>K: rcu_check_quiescent_state() observes QS
-    K->>G: rcu_report_qs_rnp() clears CPU 1 bit; root qsmask now zero
-    G->>G: rcu_gp_fqs_loop() ends; rcu_gp_cleanup() advances gp_seq
-    G->>S: complete srs_wait_tail; wake waiting synchronize_rcu() callers
+    K->>G: rcu_report_qs_rnp() clears CPU 1 bit, root qsmask now zero
+    G->>G: rcu_gp_fqs_loop() ends, rcu_gp_cleanup() advances gp_seq
+    G->>S: complete srs_wait_tail, wake waiting synchronize_rcu() callers
     S-->>W: synchronize_rcu() returns
     Note over K: Later: rcu_do_batch() invokes callbacks whose grace period has elapsed
     K->>K: rcu_do_batch() -> callback frees old object

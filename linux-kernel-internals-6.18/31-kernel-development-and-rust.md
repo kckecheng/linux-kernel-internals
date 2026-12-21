@@ -1,4 +1,4 @@
-# Chapter 31 — Kernel development and Rust
+# Chapter 31: Kernel development and Rust
 
 Validated against: Linux 6.18.x (x86_64)
 

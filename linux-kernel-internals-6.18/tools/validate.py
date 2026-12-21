@@ -11,6 +11,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,8 +33,8 @@ TOTAL_MIN = 300000
 TOTAL_MAX = 600000
 
 # Chapters that must carry a "> **Since 6.18:**" blockquote paragraph.
-DURABILITY_NUMBERS = {5, 16, 22, 28, 31}
-DURABILITY_PREFIXES = {"05", "16", "22", "28", "31"}
+DURABILITY_NUMBERS = {4, 5, 16, 22, 28, 31}
+DURABILITY_PREFIXES = {"04", "05", "16", "22", "28", "31"}
 
 # Keyword -> acceptable backticked CONFIG_* tokens.  Copied verbatim from the
 # Shared Chapter Procedure; a single unrelated CONFIG_* token cannot satisfy a
@@ -526,7 +528,41 @@ def print_fail(name, reasons):
         print("  %s" % reason)
 
 
-def run_all(manifest):
+def run_mermaid_check(paths):
+    """Run the optional Mermaid syntax checker over the given chapter files.
+
+    Returns (failures_by_file_name, error_reason).  The checker lives in the
+    repository's PDF tooling and parses each ```mermaid fence with the real
+    Mermaid parser in headless Chrome; it is opt-in because it needs a
+    JavaScript runtime plus the PDF tool's dependencies.
+    """
+    checker = SCRIPT_DIR.parent.parent / "tools" / "pdf" / "check-mermaid.mjs"
+    if not checker.is_file():
+        return {}, "mermaid check: checker not found: %s" % checker
+    runner = shutil.which("bun") or shutil.which("node")
+    if runner is None:
+        return {}, "mermaid check: neither bun nor node found on PATH"
+    proc = subprocess.run(
+        [runner, str(checker)] + [str(path) for path in paths],
+        capture_output=True,
+        text=True,
+    )
+    failures = {}
+    for line in (proc.stderr or "").splitlines():
+        if not line.startswith("FAIL "):
+            continue
+        location, _, message = line[5:].partition(": ")
+        file_part, _, rest = location.rpartition(":")
+        name = os.path.basename(file_part)
+        failures.setdefault(name, []).append(
+            "mermaid syntax: %s:%s: %s" % (name, rest, message)
+        )
+    if proc.returncode != 0 and not failures:
+        return {}, "mermaid check failed: %s" % (proc.stderr or proc.stdout).strip()
+    return failures, None
+
+
+def run_all(manifest, check_mermaid=False):
     manifest_files = [entry["file"] for entry in manifest]
     failures = []
     total_words = 0
@@ -543,6 +579,15 @@ def run_all(manifest):
             failures.append((name, reasons))
         else:
             print(format_pass(name, counts))
+
+    if check_mermaid:
+        targets = [OUTPUT_ROOT / name for name in manifest_files if (OUTPUT_ROOT / name).is_file()]
+        mermaid_failures, mermaid_error = run_mermaid_check(targets)
+        if mermaid_error:
+            failures.append(("--all", [mermaid_error]))
+        else:
+            for name, reasons in mermaid_failures.items():
+                failures.append((name, reasons))
 
     readme_reasons = check_readme(OUTPUT_ROOT / "README.md", manifest_files)
     if readme_reasons:
@@ -577,13 +622,16 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture", metavar="FILE", help="validate a fixture (words/durability relaxed)")
     mode.add_argument("--all", action="store_true", help="validate all manifest chapters and README")
+    parser.add_argument("--mermaid", action="store_true",
+                        help="also parse every ```mermaid fence with the real Mermaid parser "
+                             "(requires bun or node plus the PDF tool's dependencies)")
     parser.add_argument("chapter", nargs="?", help="chapter file to validate")
     args = parser.parse_args(argv)
 
     manifest = load_manifest()
 
     if args.all:
-        return run_all(manifest)
+        return run_all(manifest, check_mermaid=args.mermaid)
 
     target = args.fixture if args.fixture is not None else args.chapter
     if not target:
@@ -595,6 +643,12 @@ def main(argv=None):
         return 1
 
     reasons, counts = validate_chapter(path, manifest, fixture=args.fixture is not None)
+    if args.mermaid and args.fixture is None:
+        mermaid_failures, mermaid_error = run_mermaid_check([path])
+        if mermaid_error:
+            reasons.append(mermaid_error)
+        else:
+            reasons.extend(mermaid_failures.get(path.name, []))
     if reasons:
         print_fail(target, reasons)
         return 1

@@ -248,7 +248,7 @@ flowchart TD
 
     H --> I["hash next component into nd->last"]
     I --> J{"component type"}
-    J -->|"." or ".."| K["handle_dots with scoped-root checks"]
+    J -->|dot or dotdot| K["handle_dots with scoped-root checks"]
     J -->|normal| L["may_lookup with mnt_idmap"]
 
     L --> M["lookup_fast: __d_lookup_rcu or __d_lookup"]
