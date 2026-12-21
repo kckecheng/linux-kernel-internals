@@ -65,43 +65,21 @@ function validateTitle(chapter, headings) {
 }
 
 /**
- * 为本章标题解析最终锚点。
- * 优先按 <文件>#<slug> 查 anchorMap（与 buildAnchorMap 使用同一 slug 规则）；
- * 兼容仅提供占位映射的场景，再退化为按出现顺序取本章的锚点值，最后回退到扫描得到的锚点。
+ * 为本章标题解析锚点，一律按 anchorMap 精确查找，缺项即抛错。
+ * H1 用 <文件名> 键（buildAnchorMap 写入的章锚点），其余标题用 <文件名>#<slug> 键。
+ * 不做任何按序回退或复用，避免锚点映射不完整时静默串到别的书签。
  * @param {import('./config.mjs').Chapter} chapter 章节条目
  * @param {import('./headings.mjs').Heading[]} headings 该章标题列表
  * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
  * @returns {string[]} 与 headings 一一对应的锚点
  */
 function resolveAnchors(chapter, headings, anchorMap) {
-  const chapterAnchor = anchorMap.get(chapter.file);
-  const prefix = `${chapter.file}#`;
-  const fallback = [];
-  for (const [key, value] of anchorMap) {
-    if (key.startsWith(prefix) && value !== chapterAnchor && !fallback.includes(value)) {
-      fallback.push(value);
-    }
-  }
-
-  const used = new Set();
-  let cursor = 0;
-
   return headings.map(heading => {
-    let anchor;
-    if (heading.level === 1) {
-      anchor = chapterAnchor ?? heading.anchor;
-    } else {
-      const key = `${prefix}${heading.slug}`;
-      if (anchorMap.has(key)) {
-        anchor = anchorMap.get(key);
-      } else {
-        while (cursor < fallback.length && used.has(fallback[cursor])) cursor += 1;
-        anchor = cursor < fallback.length ? fallback[cursor] : heading.anchor;
-        cursor += 1;
-      }
+    const key = heading.level === 1 ? chapter.file : `${chapter.file}#${heading.slug}`;
+    if (!anchorMap.has(key)) {
+      throw new Error(`缺少标题锚点: ${chapter.file}（标题「${heading.text}」，键「${key}」）`);
     }
-    used.add(anchor);
-    return anchor;
+    return anchorMap.get(key);
   });
 }
 
