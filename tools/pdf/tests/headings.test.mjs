@@ -27,3 +27,9 @@ test('buildAnchorMap 解析带片段的键', () => {
   expect(map.get('01-first-chapter.md')).toBe('ch01');
   expect(map.get('01-first-chapter.md#11-target-a-thing')).toBe('h-1-11-target-a-thing');
 });
+
+test('scanHeadings 去掉单下划线强调但保留标识符下划线', () => {
+  const hs = scanHeadings('## 15.2 _the description_: a `struct vm_area_struct`\n', 15);
+  expect(hs[0].text).toBe('15.2 the description: a struct vm_area_struct');
+  expect(hs[0].slug).toBe('152-the-description-a-struct-vm_area_struct');
+});

@@ -37,12 +37,18 @@ function chapterAnchor(number) {
   return `ch${String(number).padStart(2, '0')}`;
 }
 
+// 单下划线强调：开下划线必须位于行首、空白或开括号/开标点之后，
+// 闭下划线必须位于行尾、空白或闭括号/句读之前；因此 vm_area_struct 这类
+// 标识符内部的下划线不会被误判为强调标记。$1 为需要原样保留的前置边界字符。
+const EMPHASIS_UNDERSCORE = /(^|[\s(\[{<])_([^_]+)_(?=$|[\s)\]}>.,:;!?])/g;
+
 // 去掉行内反引号与 Markdown 强调/删除线标记，保留其包裹的纯文本内容。
 function stripInlineMarkup(raw) {
   return String(raw)
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
+    .replace(EMPHASIS_UNDERSCORE, '$1$2')
     .replace(/\*([^*]+)\*/g, '$1')
     .replace(/~~([^~]+)~~/g, '$1')
     .replace(/`+/g, '')
