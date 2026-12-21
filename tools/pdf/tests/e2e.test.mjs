@@ -3,7 +3,7 @@
 import { test, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, loadManifest } from '../src/config.mjs';
 import { buildAnchorMap } from '../src/headings.mjs';
@@ -70,9 +70,10 @@ test('从非 tools/pdf 目录以相对 --root 运行构建入口仍通过自检'
   // 复现评审缺陷：verify.py 以 tools/pdf 为 cwd 运行，若入口把相对路径原样传入，
   // 清单与产物路径会被解析到错误位置，自检失败并误删有效 PDF。
   const worktreeRoot = dirname(dirname(toolsPdfDir));
-  const relRoot = 'tools/pdf/tests/fixtures/mini-book';
-  const relOut = `${relRoot}/build/mini-relative.pdf`;
-  const absOut = join(worktreeRoot, relOut);
+  const absOut = join(root, 'build', 'mini-relative.pdf');
+  // 相对路径由目录关系推导，工具目录整体复制到别处时测试仍成立。
+  const relRoot = relative(worktreeRoot, root);
+  const relOut = relative(worktreeRoot, absOut);
   rmSync(absOut, { force: true });
 
   const r = spawnSync(

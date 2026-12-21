@@ -18,7 +18,11 @@ export const MERMAID_RUNTIME = `<script>
   }
 
   if (typeof mermaid === 'undefined') {
-    reportError(new Error('mermaid 浏览器包未加载'));
+    // 此时脚本位于 <head>，document.body 尚未创建；推迟到 DOMContentLoaded
+    // 再写错误属性，避免打印阶段空等到超时。
+    window.addEventListener('DOMContentLoaded', function () {
+      reportError(new Error('mermaid 浏览器包未加载'));
+    });
     return;
   }
 

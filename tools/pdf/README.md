@@ -39,12 +39,22 @@ bun run build.mjs --root <书稿根目录> [选项]
 
 ```bash
 cd tools/pdf
-python ../../linux-kernel-internals-6.18/tools/validate.py --all
+python ../../linux-kernel-internals-6.18/tools/validate.py --all --mermaid
 bun run build.mjs --root ../../linux-kernel-internals-6.18 \
   --title "Understanding the Linux Kernel 6.18 Internals"
 ```
 
 可从任意目录调用，只要 `--root`、`--manifest`、`--out` 指向正确位置；默认路径均相对 `--root` 解析。
+
+### 独立的 Mermaid 语法检查
+
+`check-mermaid.mjs` 提取 Markdown 中的 ```mermaid 围栏，用本机 Chrome 里的 `mermaid.parse()` 逐块解析原始源码（不做任何规范化）：
+
+```bash
+bun tools/pdf/check-mermaid.mjs linux-kernel-internals-6.18/*.md
+```
+
+退出码 0 表示全部围栏可被 Mermaid 13 解析；失败时按 `FAIL <文件>:<行号>: <错误>` 逐条输出并以 1 退出。`validate.py --all --mermaid` 与单章 `validate.py --mermaid <章节>` 内部调用同一检查。
 
 ## 章节清单格式
 
@@ -65,7 +75,7 @@ bun run build.mjs --root ../../linux-kernel-internals-6.18 \
 
 ### Mermaid 源码规范化（仅内存）
 
-源书稿中有两类写法与 Mermaid 13 的解析器不兼容，渲染阶段在**内存中**做最小规范化，**不回写源 Markdown**：
+书稿源文件现已全部是 Mermaid 13 可直接解析的合法写法（由 `check-mermaid.mjs` 验证）；渲染阶段仍保留下面的内存规范化作为历史稿件的容错，**不回写源 Markdown**：
 
 - `sequenceDiagram` 的消息行/注释行：把冒号之后说明文本里的分号 `;` 换成逗号 `,`（分号会被 Mermaid 当作语句分隔符，导致「Expected an arrow」错误）。只改消息/注释行冒号后的文本，其余分号（例如 flowchart 的 `classDef off stroke-dasharray: 5 5;`）原样保留。
 - 点号边标签 `|"." or ".."|` 换成文字标签 `|dot or dotdot|`，避免带引号标签的解析错误。
