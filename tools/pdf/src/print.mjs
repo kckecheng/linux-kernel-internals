@@ -89,9 +89,11 @@ export async function printPdf(html, config, assetsDir) {
 
     const error = await page.evaluate(() => {
       const body = document.body;
-      return body ? body.getAttribute('data-mermaid-error') : null;
+      // 以属性是否存在判定失败；空字符串属性值同样代表渲染出错。
+      if (!body || !body.hasAttribute('data-mermaid-error')) return null;
+      return body.getAttribute('data-mermaid-error') || '';
     });
-    if (error) {
+    if (error !== null) {
       throw new Error(`Mermaid 渲染失败: ${error}`);
     }
 
