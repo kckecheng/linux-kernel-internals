@@ -118,6 +118,27 @@ OBSOLETE_RES = [
     ),
 ]
 
+# Publication rules: reader-facing text must not leak author-machine paths,
+# workspace wording, or repository-internal tooling files.
+LEAK_RES = [
+    re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"),
+    re.compile(r"(?<![A-Za-z0-9-])linux-6\.18\b|linux-kernel-internals-6\.18", re.IGNORECASE),
+    re.compile(r"\blocal\b(?:\s+\S+){0,4}\s+tree\b", re.IGNORECASE),
+    re.compile(r"\bworkspace\b", re.IGNORECASE),
+]
+CHAPTER_LEAK_RES = [
+    re.compile(r"chapters\.json|concepts\.json|book\.json|validate\.py|check-mermaid\.mjs"),
+]
+
+
+def check_publication(text, include_tooling=False):
+    """Return sorted distinct publication-leak tokens found in reader-facing text."""
+    hits = set()
+    for regex in LEAK_RES + (CHAPTER_LEAK_RES if include_tooling else []):
+        hits.update(match.group(0) for match in regex.finditer(text))
+    return sorted(hits)
+
+
 INLINE_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)]+)\)")
 SOURCE_EXT = (".c", ".h", ".S", ".rst")
@@ -524,6 +545,9 @@ def validate_chapter(path, manifest, fixture=False):
 
     reasons.extend(check_concept_spine(text, path, load_concepts(), manifest))
 
+    leak_hits = check_publication(text, include_tooling=True)
+    if leak_hits:
+        reasons.append("publication: %s" % ", ".join(leak_hits))
     return reasons, counts
 
 
@@ -546,6 +570,9 @@ def check_readme(path, manifest_files):
     expected_h1 = "# %s" % load_book_meta()["title"]
     if (lines[0].rstrip() if lines else "") != expected_h1:
         reasons.append("title: first line must be '%s'" % expected_h1)
+    leak_hits = check_publication(text)
+    if leak_hits:
+        reasons.append("publication: %s" % ", ".join(leak_hits))
     return reasons
 
 
