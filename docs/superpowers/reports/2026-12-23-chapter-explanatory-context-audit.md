@@ -207,13 +207,14 @@ FAIL linux-kernel-internals/tools/fixtures/rule4-invalid/06-system-calls-and-ent
 - `git diff --stat 3933998 -- linux-kernel-internals/`: 12 files changed — the 11 `add` chapters plus `linux-kernel-internals/README.md` (112 insertions, 2 deletions). Tools, fixtures, and all 20 `skip` chapters byte-identical.
 - `git diff -U0 3933998 | grep -E "^[+-](> \*\*Concept (owner|anchor)|#{1,6} |Validated against:)"`: no matches — all 31 version stamps, heading numbers, owner markers, and concept anchors unchanged.
 - Leak scan on all chapter files for drive letters, `linux-6.18`, "local tree", `workspace`, and repo-internal tool/registry filenames: no matches; the validator's `publication:` rule passes on all 31 chapters.
-- Final-review commit diff (`899ad8c..HEAD`): 6 files changed — the five corrected chapters in `linux-kernel-internals/`, `linux-kernel-internals/README.md` (341,340), and this report; no owner/anchor/heading/stamp/tool changes, and the 31-row decision table is byte-identical.
+- Final-review commit diff (`899ad8c..HEAD`): 6 files changed — the four corrected chapters (02, 05, 18, 25) in `linux-kernel-internals/`, `linux-kernel-internals/README.md` (341,340), and this report; no owner/anchor/heading/stamp/tool changes, and the 31-row decision table is byte-identical.
 
 ## Deferred minor notes
 
-The formerly deferred Ch02 (`vsyscall=emulate`, `MSR_LSTAR` attribution) and Ch18 (`walk_component()` line, skipped root component) notes were resolved in the final-review fixes above. The one remaining historical item is:
+All formerly deferred notes were resolved; no open items remain:
 
-1. **Ch31 §31.7.1 pointer — FIXED in Task 8.** `31-kernel-development-and-rust.md:13` originally omitted the §31.7.1 pointer for the `CONFIG_RUST` state called for by the audit outline; a one-line parenthetical `(§31.7.1 gives the full Kconfig and build gates)` was added in place (+8 words, Ch31 11,214 → 11,222, total 341,298 → 341,306), and README/validation were re-run accordingly.
+1. **Ch02 (`vsyscall=emulate`, `MSR_LSTAR` attribution) and Ch18 (`walk_component()` line, skipped root component)** — resolved in the final-review fixes above.
+2. **Ch31 §31.7.1 pointer — fixed in Task 8.** `31-kernel-development-and-rust.md:13` originally omitted the §31.7.1 pointer for the `CONFIG_RUST` state called for by the audit outline; a one-line parenthetical `(§31.7.1 gives the full Kconfig and build gates)` was added in place (+8 words, Ch31 11,214 → 11,222, total 341,298 → 341,306), and README/validation were re-run accordingly.
 
 ## Expected scope for the edit wave
 
