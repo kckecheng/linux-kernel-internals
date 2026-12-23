@@ -17,7 +17,7 @@ Rulings on minor ambiguities:
 3. **Insertion form.** All additions are unnumbered paragraphs (with a bold run-in label where it aids navigation) inside existing chapters; no new chapter, part, heading number, or TOC entry.
 4. **Baseline `fix` already delivered.** The baseline map's single `fix` (reverse mapping in Ch16) is present as `### 16.2.11 Reverse mapping: how a folio finds its PTEs`; Ch16 is therefore `skip` for that gap.
 5. **Content boundary.** No C or assembly basics; kernel idioms and hardware/Unix semantics are explained as mechanisms and design choices where needed. Linux 6.18.x x86_64 is the sole authority for technical fact; the original book is used only for teaching method and motivation.
-6. **Length.** No fixed word ceiling on added content. Current chapter range is 10,151–12,114 words (331,732 total), so all 11 `add` rows fit the existing 10,000–15,000 and 300,000–600,000 validator gates without tightening existing prose; any later overflow must be handled by tightening redundant prose first, not by relaxing checks.
+6. **Length.** No fixed word ceiling on added content. Current chapter range is 10,151–12,114 words (331,732 total; pre-edit audit state — see "Applied changes" and "Verification" for final figures), so all 11 `add` rows fit the existing 10,000–15,000 and 300,000–600,000 validator gates without tightening existing prose; any later overflow must be handled by tightening redundant prose first, not by relaxing checks.
 
 ## 31-row decision table
 
@@ -55,12 +55,153 @@ Rulings on minor ambiguities:
 | 30-modules-and-livepatch.md | T3 (generic §30.1 title only) | No specific gap. §30.1.1–30.1.2 (1311 words) give concrete motivations for modules and livepatch; §30.2.1–30.2.4 explain `ET_REL` `.ko` objects, memory classes, and x86_64 relocations; §30.6.1–30.6.3 cover signing and enforcement; §30.8.4 explains the per-task consistency model and stack checks; ftrace internals are explicitly linked to Ch28. | N/A | N/A | N/A | skip |
 | 31-kernel-development-and-rust.md | T1, T3 (§31.1 421 words; scope-only opening, generic §31.1 title) | §31.1 is book scope and §31.2 explains why build/style/process belong in an internals book, but no passage motivates why the kernel carries a Rust layer at all or explains the safety boundary for a wider reader: what "safe Rust over unsafe C APIs" means as a design choice, why `#![no_std]` and `bindgen`-generated bindings plus `rust/helpers` wrappers are needed, and what a concrete C/Rust call looks like. | `## 31.1 Scope and how this chapter fits into the book`, after the final paragraph "Rust code in 6.18 is real, reviewed, and buildable..." (L11), before `## 31.2 Why build, style, and process belong in an internals book` (L13). | **Why Rust is in the kernel tree.** Motivation: memory-safety defects in C kernel code and the goal of opt-in safe abstractions without rewriting existing C subsystems (referencing §31.7.1 for `CONFIG_RUST` not set); the abstraction boundary — `rust/kernel/lib.rs` (`#![no_std]`) wraps C APIs behind safe interfaces, raw FFI stays `unsafe` at the boundary, `bindgen` generates declarations and `rust/helpers/helpers.c` wraps macro/inline C APIs; one concrete scenario of a new Rust driver calling a C subsystem API through `rust/kernel/` rather than raw FFI; pointer to §31.7.3. | `Documentation/rust/general-information.rst`, `Documentation/rust/quick-start.rst`; `rust/kernel/lib.rs`, `rust/kernel/prelude.rs`, `rust/bindings/lib.rs`, `rust/bindgen_parameters`, `rust/helpers/helpers.c`, `rust/ffi.rs`, `rust/exports.c`; `init/Kconfig` (`RUST`, `HAVE_RUST`); Ch31 §§31.7.1–31.7.3. | add |
 
+## Applied changes
+
+Eleven `add` rows were implemented as unnumbered prose blocks at their exact audit insertion points; the 20 `skip` chapters (04, 06, 07, 09–17, 19–21, 24, 26–28, 30) were left untouched. Tasks 4 and 5 were no-ops (no `add` rows in chapters 10–17). Source evidence below is condensed from `task-2-report.md`, `task-3-report.md`, `task-6-report.md`, and `task-7-report.md`; review-fix rounds are reflected in the final word counts.
+
+| Chapter | Before | After | Delta | Insertion point | Source-evidence notes |
+|---|---:|---:|---:|---|---|
+| 01-architecture-overview.md | 11,559 | 12,322 | +763 | `## 1.1`, after "shows the control flow that carries a user request into the kernel and back", before `## 1.2` | Five bold run-in paragraphs: kernel as arbiter/abstraction, processes and virtual address spaces, files/descriptors/Unix namespace, privilege gate, forward pointer to §1.16 without restating C1–C8. Evidence: Ch01 §§1.2, 1.6, 1.8, 1.12, 1.16; `arch/x86/configs/x86_64_defconfig`. |
+| 02-x86-64-hardware-foundations.md | 10,549 | 11,228 | +679 | `## 2.1`, after the C4 anchor and "A note on scope discipline...", before `## 2.2` | Five paragraphs on rings 0/3 and CS privilege bits, DPL checks on GDT/IDT gates, `_PAGE_USER` as the data-access half, legal `syscall`/IDT crossings and what changes on entry. Evidence: `arch/x86/include/asm/segment.h`, `desc_defs.h`, `pgtable_types.h:53`, `msr-index.h:11-12`, `arch/x86/kernel/idt.c`, `common.c:2228-2279`, `arch/x86/entry/entry_64.S`. |
+| 03-boot-and-initialization.md | 10,648 | 11,154 | +506 | `## 3.2`, immediately after the heading, before `### 3.2.1` | E820 range types, zero-page transport, `e820__memory_setup()`/`e820__memblock_setup()`, and why reservation must precede `memblock_add()`. Evidence: `arch/x86/include/uapi/asm/e820.h`, `bootparam.h`, `Documentation/arch/x86/boot.rst`, `arch/x86/kernel/e820.c:1186-1296`, `setup.c:475-492,792-820,945-960,1075`, `drivers/firmware/efi/libstub/x86-stub.c:485-560`. |
+| 05-scheduling.md | 10,449 | 11,309 | +860 | `### 5.3.1`, after the `avg_vruntime`/`min_vruntime` paragraph, before "Sleeping tasks complicate the picture" | Worked two-task EEVDF example: equal and unequal nice weights, `calc_delta_fair()` integer arithmetic, `vruntime`/lag/eligibility, `update_deadline()` and custom slices, `min_vruntime` monotonicity; review round 1 fixed lag-balance direction and the pre-existing §5.3.2 offset-direction sentence. Evidence: `kernel/sched/fair.c:79,260,290,555-757,1041,5108`, `kernel/sched/core.c:10342,10360`, `Documentation/scheduler/sched-eevdf.rst`. |
+| 08-interprocess-communication.md | 10,151 | 10,859 | +708 | `### 8.1.1`, after the namespace-orthogonality paragraph, before `### 8.1.2` | Unix IPC contracts: three `sem_op` cases, `SEM_UNDO`/`exit_sem()` crash cleanup, producer/consumer ring scenario, POSIX mq priority and `mq_notify`; review round 1 corrected `SEMAEM` attribution and `SIGEV_SIGNAL` vs `SIGEV_THREAD` scoping. Evidence: `include/uapi/linux/sem.h`, `mqueue.h:24`, `ipc/sem.c:389,636,677,761,2306,2335,2416-2433`, `ipc/mqueue.c:784-835,1076,1108,1249,1291`. |
+| 18-virtual-filesystem.md | 10,132 | 11,517 | +1,385 | `## 18.1`, after "The VFS also centralizes policy...", before `### 18.1.2` | Eight-paragraph `cp /mnt/data/file /tmp/copy` trace through open/read/create/write/close, plus hard links, bind mounts, and independent `f_pos` per `struct file`; review round 1 corrected intermediate `walk_component()`/`lookup_fast()` attribution. Evidence: `fs/namei.c:3477-3498,3527-3571,3698-3810,3848-3986,4114-4151,4893-4953`, `fs/open.c:903-940,1092-1107,1538-1599`, `fs/read_write.c:481-581,666-696`, `fs/file.c:1200-1235`, `fs/namespace.c:2549,2801-2809,2944-2999`, `include/linux/fs.h:1211`. |
+| 22-file-io-and-io-uring.md | 11,210 | 12,723 | +1,513 | `### 22.9.5`, after the `io_cqring_wait()` paragraph, before `### 22.9.6` | One `IORING_OP_READ` from SQE to CQE: setup/mmap, SQ tail publish, `io_submit_sqes()`/`io_issue_sqe()`/`io_read()` sharing `read_iter`, CQ completion and reaping, four acquire/release pairings, syscall-count comparison; review round 1 tightened line citations and completion/wakeup conditions. Evidence: `io_uring/io_uring.c:6-37,200-203,593-613,799-829,1841-1868,2343-2353,2368-2418,3455-3576,3671-3973`, `io_uring/rw.c:110-144,251-332,652-679,832-842,914-974,1029-1041`, `io_uring/opdef.c:242-255`, `include/uapi/linux/io_uring.h`. |
+| 23-device-model-and-drivers.md | 10,268 | 11,088 | +820 | `## 23.3`, immediately after the heading, before `### 23.3.1` | Sysfs and device visibility: `/sys` as a kobject view, `show`/`store` dispatch through kernfs, kernfs as shared backing machinery, and sysfs vs devtmpfs `/dev` vs `KOBJ_ADD` uevent. Evidence: `fs/kernfs/file.c:294,311`, `fs/sysfs/file.c:32,46,65,133`, `fs/sysfs/mount.c:90-108`, `fs/kernfs/mount.c:283-303`, `drivers/base/core.c:2413-2441,3655-3670`, `drivers/pci/pci-sysfs.c:54,643-645`, `drivers/base/devtmpfs.c:361,475`, `include/linux/kobject.h:139`. |
+| 25-iommu-and-dma.md | 10,202 | 11,007 | +805 | `### 25.1.1`, after "This chapter owns the common translation mechanism...", before `### 25.1.2` | DMA and cache coherence: stale-line and unflushed-TX-descriptor failure scenarios, hardware coherence vs x86's compile-time coherent branch and SWIOTLB bounce, direction as ownership contract, DMA API design alternative. Evidence: `include/linux/dma-direction.h:5,12`, `dma-map-ops.h:233-248`, `dma-mapping.h:36`, `kernel/dma/mapping.c:27,155-162`, `kernel/dma/swiotlb.c:1552,1566`, `drivers/iommu/dma-iommu.c:723,1089,1104,1223,1246`, `drivers/base/core.c:3174`. |
+| 29-virtualization.md | 10,766 | 11,590 | +824 | `## 29.5`, immediately after the heading, before `### 29.5.1` | Root vs non-root operation, guest ring 0, VMX controls/SVM intercepts, VM-EXIT/VM-ENTRY, VMCS/VMCB as the save-and-control block, EPT/NPT two-dimensional translation, isolation trade-off vs Ch26. Evidence: `arch/x86/include/asm/vmx.h:30-57`, `svm.h:31,55,88,150,239,530`, `uapi/asm/vmx.h`, `uapi/asm/svm.h`, `arch/x86/kvm/vmx/vmx.c:2821,3422,4304,7377`, `arch/x86/kvm/svm/svm.c:1118,4195,4351`, `include/linux/kvm_host.h:281-282`. |
+| 31-kernel-development-and-rust.md | 10,511 | 11,222 | +711 | `## 31.1`, after "Rust code in 6.18 is real, reviewed, and buildable...", before `## 31.2` | Why Rust is in the tree, `#![no_std]` and `bindgen`/`rust/ffi.rs`/`rust/helpers/helpers.c` bridge, safe-over-unsafe trust boundary, and one `samples/rust/rust_driver_pci.rs` call path; §31.7.1 pointer added in Task 8 (see below). Evidence: `Documentation/rust/index.rst:9-23`, `general-information.rst:9-114`, `init/Kconfig:2087-2099`, `arch/x86/configs/x86_64_defconfig`, `rust/kernel/lib.rs:14`, `rust/kernel/prelude.rs`, `rust/bindings/lib.rs`, `rust/helpers/helpers.c`, `rust/kernel/pci.rs:314,334,343,585`, `samples/rust/rust_driver_pci.rs:39-82`. |
+| **Total book** | **331,732** | **341,306** | **+9,574** | — | `linux-kernel-internals/README.md` "Final inventory" synchronized to 341,306. |
+
+All 11 insertions are additive at their audit anchors; the only modifications to pre-existing book lines anywhere on the branch are the review-fix correction to the §5.3.2 sentence in `05-scheduling.md` and the one-line §31.7.1 pointer in `31-kernel-development-and-rust.md:13`. No chapter exceeded the 15,000-word gate; maximum is 12,723 (Ch22), minimum is 10,132 (Ch18).
+
 ## Verification
 
 - **Row count:** 31 rows, one for each file `01-architecture-overview.md` … `31-kernel-development-and-rust.md`; chapters are in numeric order with no duplicates or omissions.
 - **`add` rows:** 11 (Ch01, 02, 03, 05, 08, 18, 22, 23, 25, 29, 31). Each names a specific gap, a section number with a before/after text anchor and line number, a multi-point content outline, and source evidence to verify.
 - **`skip` rows:** 20 (Ch04, 06, 07, 09, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 24, 26, 27, 28, 30). Each gives a chapter-specific reason grounded in the existing text, including the generic-title diagnostic rows where no concrete gap remains.
 - **Constraint check:** no row proposes a new chapter, part, renumbered heading, C/assembly tutorial, or restatement of a C1–C8 invariant; every insertion is inside an existing chapter and preserves owner/anchor markers.
+
+### Final whole-book validation (source-checked)
+
+Command (from worktree root, final state after README synchronization and the Ch31 pointer fix):
+
+```
+python linux-kernel-internals/tools/validate.py --all --kernel-root D:/UTLK/linux-6.18
+```
+
+Verbatim output (exit 0; 31 chapter PASS lines, `PASS README.md`, no `publication:` or any other failure reason):
+
+```
+PASS 01-architecture-overview.md words=12322 mermaid=4 links=54 paths=134 symbols=86 source=checked
+PASS 02-x86-64-hardware-foundations.md words=11228 mermaid=6 links=15 paths=91 symbols=197 source=checked
+PASS 03-boot-and-initialization.md words=11154 mermaid=4 links=10 paths=64 symbols=321 source=checked
+PASS 04-processes-and-threads.md words=10422 mermaid=3 links=28 paths=36 symbols=360 source=checked
+PASS 05-scheduling.md words=11309 mermaid=4 links=20 paths=35 symbols=274 source=checked
+PASS 06-system-calls-and-entry.md words=11202 mermaid=2 links=22 paths=18 symbols=206 source=checked
+PASS 07-signals.md words=10333 mermaid=2 links=27 paths=15 symbols=235 source=checked
+PASS 08-interprocess-communication.md words=10859 mermaid=4 links=25 paths=13 symbols=470 source=checked
+PASS 09-program-execution.md words=10309 mermaid=2 links=25 paths=23 symbols=381 source=checked
+PASS 10-interrupts-and-exceptions.md words=10866 mermaid=2 links=20 paths=27 symbols=344 source=checked
+PASS 11-time-and-timers.md words=10614 mermaid=2 links=28 paths=33 symbols=271 source=checked
+PASS 12-synchronization.md words=10335 mermaid=2 links=34 paths=42 symbols=307 source=checked
+PASS 13-physical-memory.md words=11171 mermaid=2 links=36 paths=45 symbols=262 source=checked
+PASS 14-slab-and-object-allocators.md words=11050 mermaid=2 links=24 paths=17 symbols=326 source=checked
+PASS 15-process-address-space.md words=11356 mermaid=2 links=40 paths=30 symbols=287 source=checked
+PASS 16-reclaim-and-swap.md words=12113 mermaid=2 links=26 paths=31 symbols=345 source=checked
+PASS 17-numa-and-memory-policy.md words=10951 mermaid=2 links=10 paths=20 symbols=403 source=checked
+PASS 18-virtual-filesystem.md words=11517 mermaid=2 links=25 paths=20 symbols=372 source=checked
+PASS 19-page-cache-and-writeback.md words=10435 mermaid=2 links=25 paths=20 symbols=279 source=checked
+PASS 20-block-layer.md words=10943 mermaid=2 links=28 paths=28 symbols=189 source=checked
+PASS 21-filesystems.md words=10553 mermaid=3 links=26 paths=16 symbols=243 source=checked
+PASS 22-file-io-and-io-uring.md words=12723 mermaid=3 links=42 paths=28 symbols=323 source=checked
+PASS 23-device-model-and-drivers.md words=11088 mermaid=3 links=30 paths=30 symbols=454 source=checked
+PASS 24-char-and-block-drivers.md words=10221 mermaid=2 links=22 paths=21 symbols=409 source=checked
+PASS 25-iommu-and-dma.md words=11007 mermaid=2 links=22 paths=15 symbols=281 source=checked
+PASS 26-namespaces-and-cgroups.md words=10326 mermaid=2 links=37 paths=24 symbols=206 source=checked
+PASS 27-security-and-hardening.md words=11517 mermaid=2 links=30 paths=45 symbols=212 source=checked
+PASS 28-tracing-and-observability.md words=10346 mermaid=2 links=20 paths=41 symbols=132 source=checked
+PASS 29-virtualization.md words=11590 mermaid=2 links=22 paths=47 symbols=253 source=checked
+PASS 30-modules-and-livepatch.md words=10224 mermaid=3 links=13 paths=69 symbols=434 source=checked
+PASS 31-kernel-development-and-rust.md words=11222 mermaid=2 links=63 paths=81 symbols=1 source=checked
+PASS README.md
+PASS --all chapters=31 words=341306 source=checked
+```
+
+### Final whole-book validation (skipped mode)
+
+Command: `python linux-kernel-internals/tools/validate.py --all`
+
+Verbatim output (exit 0; `source=skipped`, 31 chapter PASS lines, `PASS README.md`):
+
+```
+PASS 01-architecture-overview.md words=12322 mermaid=4 links=54 paths=0 symbols=0 source=skipped
+PASS 02-x86-64-hardware-foundations.md words=11228 mermaid=6 links=15 paths=0 symbols=0 source=skipped
+PASS 03-boot-and-initialization.md words=11154 mermaid=4 links=10 paths=0 symbols=0 source=skipped
+PASS 04-processes-and-threads.md words=10422 mermaid=3 links=28 paths=0 symbols=0 source=skipped
+PASS 05-scheduling.md words=11309 mermaid=4 links=20 paths=0 symbols=0 source=skipped
+PASS 06-system-calls-and-entry.md words=11202 mermaid=2 links=22 paths=0 symbols=0 source=skipped
+PASS 07-signals.md words=10333 mermaid=2 links=27 paths=0 symbols=0 source=skipped
+PASS 08-interprocess-communication.md words=10859 mermaid=4 links=25 paths=0 symbols=0 source=skipped
+PASS 09-program-execution.md words=10309 mermaid=2 links=25 paths=0 symbols=0 source=skipped
+PASS 10-interrupts-and-exceptions.md words=10866 mermaid=2 links=20 paths=0 symbols=0 source=skipped
+PASS 11-time-and-timers.md words=10614 mermaid=2 links=28 paths=0 symbols=0 source=skipped
+PASS 12-synchronization.md words=10335 mermaid=2 links=34 paths=0 symbols=0 source=skipped
+PASS 13-physical-memory.md words=11171 mermaid=2 links=36 paths=0 symbols=0 source=skipped
+PASS 14-slab-and-object-allocators.md words=11050 mermaid=2 links=24 paths=0 symbols=0 source=skipped
+PASS 15-process-address-space.md words=11356 mermaid=2 links=40 paths=0 symbols=0 source=skipped
+PASS 16-reclaim-and-swap.md words=12113 mermaid=2 links=26 paths=0 symbols=0 source=skipped
+PASS 17-numa-and-memory-policy.md words=10951 mermaid=2 links=10 paths=0 symbols=0 source=skipped
+PASS 18-virtual-filesystem.md words=11517 mermaid=2 links=25 paths=0 symbols=0 source=skipped
+PASS 19-page-cache-and-writeback.md words=10435 mermaid=2 links=25 paths=0 symbols=0 source=skipped
+PASS 20-block-layer.md words=10943 mermaid=2 links=28 paths=0 symbols=0 source=skipped
+PASS 21-filesystems.md words=10553 mermaid=3 links=26 paths=0 symbols=0 source=skipped
+PASS 22-file-io-and-io-uring.md words=12723 mermaid=3 links=42 paths=0 symbols=0 source=skipped
+PASS 23-device-model-and-drivers.md words=11088 mermaid=3 links=30 paths=0 symbols=0 source=skipped
+PASS 24-char-and-block-drivers.md words=10221 mermaid=2 links=22 paths=0 symbols=0 source=skipped
+PASS 25-iommu-and-dma.md words=11007 mermaid=2 links=22 paths=0 symbols=0 source=skipped
+PASS 26-namespaces-and-cgroups.md words=10326 mermaid=2 links=37 paths=0 symbols=0 source=skipped
+PASS 27-security-and-hardening.md words=11517 mermaid=2 links=30 paths=0 symbols=0 source=skipped
+PASS 28-tracing-and-observability.md words=10346 mermaid=2 links=20 paths=0 symbols=0 source=skipped
+PASS 29-virtualization.md words=11590 mermaid=2 links=22 paths=0 symbols=0 source=skipped
+PASS 30-modules-and-livepatch.md words=10224 mermaid=3 links=13 paths=0 symbols=0 source=skipped
+PASS 31-kernel-development-and-rust.md words=11222 mermaid=2 links=63 paths=0 symbols=0 source=skipped
+PASS README.md
+PASS --all chapters=31 words=341306 source=skipped
+```
+
+### Fixture suite
+
+`python linux-kernel-internals/tools/validate.py --fixture <file>` for all eight fixtures under `linux-kernel-internals/tools/fixtures/` (two positive, six negative):
+
+```
+PASS linux-kernel-internals/tools/fixtures/concept-spine-valid.md words=147 mermaid=1 links=1 paths=0 symbols=0 source=skipped (exit 0)
+PASS linux-kernel-internals/tools/fixtures/url-valid.md words=30 mermaid=1 links=0 paths=0 symbols=0 source=skipped (exit 0)
+FAIL linux-kernel-internals/tools/fixtures/concept-spine-invalid.md / concept anchor: C1 owner link must target 06-system-calls-and-entry.md (exit 1)
+FAIL linux-kernel-internals/tools/fixtures/concept-owner-invalid.md / concept owner: C1 marker belongs in 06-system-calls-and-entry.md (exit 1)
+FAIL linux-kernel-internals/tools/fixtures/leak-invalid.md / publication: D:/, E:\, chapters.json, linux-6.18, local tree, workspace (exit 1)
+FAIL linux-kernel-internals/tools/fixtures/rule1-invalid/01-architecture-overview.md / concept spine: missing table row for C2..C8 (exit 1)
+FAIL linux-kernel-internals/tools/fixtures/rule3-invalid/03-boot-and-initialization.md / concept consumer: C1 and C2 must link to their owners (exit 1)
+FAIL linux-kernel-internals/tools/fixtures/rule4-invalid/06-system-calls-and-entry.md / concept owner: C1 owner chapter must not carry its own anchor (exit 1)
+```
+
+`bun test` in `tools/pdf`: **53 pass, 0 fail** (118 `expect()` calls, 9 files) on the byte-identical PDF tooling in the main workspace (`D:/UTLK/tools/pdf`, which has the optional `node_modules` installed); in this worktree the same command fails to load optional dependencies such as `markdown-it` because `node_modules` is absent. No file under `tools/` or `linux-kernel-internals/tools/` was modified.
+
+### Structural and leak checks on the final diff (`3933998..` working tree)
+
+- `git diff --stat 3933998 -- linux-kernel-internals/`: 12 files changed — the 11 `add` chapters plus `linux-kernel-internals/README.md` (112 insertions, 2 deletions). Tools, fixtures, and all 20 `skip` chapters byte-identical.
+- `git diff -U0 3933998 | grep -E "^[+-](> \*\*Concept (owner|anchor)|#{1,6} |Validated against:)"`: no matches — all 31 version stamps, heading numbers, owner markers, and concept anchors unchanged.
+- Leak scan on all chapter files for drive letters, `linux-6.18`, "local tree", `workspace`, and repo-internal tool/registry filenames: no matches; the validator's `publication:` rule passes on all 31 chapters.
+
+## Deferred minor notes
+
+These are pre-existing or minor accuracy notes outside the approved insertion scopes; they are recorded rather than fixed so the branch diff stays confined to the 11 audit rows plus the README inventory (the one exception below is explicitly noted).
+
+1. **Ch02 `MSR_LSTAR` attribution.** `02-x86-64-hardware-foundations.md:27` attributes `wrmsrq(MSR_LSTAR, entry_SYSCALL_64)` to `syscall_init()`; in 6.18 `arch/x86/kernel/cpu/common.c` it is `idt_syscall_init()` that writes `MSR_LSTAR` with `entry_SYSCALL_64`, while `syscall_init()` writes `MSR_STAR` with `__KERNEL_CS` (confirmed in `task-2-report.md`).
+2. **Ch02 `vsyscall=emulate` caveat.** `02-x86-64-hardware-foundations.md:45,250` names `VSYSCALL_ADDR` and `pti_setup_vsyscall()` but does not spell out the `vsyscall=emulate` boot parameter caveat (`arch/x86/entry/vsyscall/vsyscall_64.c`: `EMULATE`, `XONLY`, `NONE`; emulation emulates legacy fixed-address calls on page fault rather than executing them at the fixed address).
+3. **Ch18 `walk_component()` citation and root component.** `18-virtual-filesystem.md:23` cites `walk_component()` at `fs/namei.c:2133` (the function begins at 2134) and lists `/` among the components walked by `link_path_walk()` (the root supplies the starting `struct path`; the walked components are `mnt` and `data`).
+4. **Ch31 §31.7.1 pointer — FIXED in Task 8.** `31-kernel-development-and-rust.md:13` originally omitted the §31.7.1 pointer for the `CONFIG_RUST` state called for by the audit outline; a one-line parenthetical `(§31.7.1 gives the full Kconfig and build gates)` was added in place (+8 words, Ch31 11,214 → 11,222, total 341,298 → 341,306), and README/validation were re-run accordingly.
 
 ## Expected scope for the edit wave
 
