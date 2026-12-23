@@ -29,8 +29,8 @@ bun run build.mjs --root <书稿根目录> [选项]
 | `--root <dir>` | 是 | 书稿根目录，章节文件相对它存放 |
 | `--manifest <path>` | 否 | 章节清单，默认 `<root>/tools/chapters.json` |
 | `--out <path>` | 否 | 输出 PDF，默认 `<root>/build/<title>.pdf` |
-| `--title <str>` | 否 | 书名，默认取书稿根目录名 |
-| `--subtitle <str>` | 否 | 副标题，默认无 |
+| `--title <str>` | 否 | 书名，默认取 `<root>/tools/book.json` 的 `title`，无该文件时取书稿根目录名 |
+| `--subtitle <str>` | 否 | 副标题，默认取 `<root>/tools/book.json` 的 `subtitle`，缺省时无副标题 |
 | `--covers <str>` | 否 | 封面基线行取值，渲染为 `Covers <str>`；默认取 `<root>/tools/book.json` 的 `covers` |
 | `--headed` | 否 | 使用有头浏览器，便于调试渲染 |
 
