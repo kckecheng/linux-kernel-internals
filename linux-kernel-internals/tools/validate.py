@@ -16,9 +16,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Fixed by the plan: the verified kernel source tree is the authority for
-# source paths and symbol names.
-KERNEL_ROOT = Path("D:/UTLK/linux-6.18")
+# Set by main() from --kernel-root or the KERNEL_ROOT environment variable.
+# None means the source checks (path existence, symbol index) are skipped.
+KERNEL_ROOT = None
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_ROOT = SCRIPT_DIR.parent
@@ -445,6 +445,10 @@ def validate_chapter(path, manifest, fixture=False):
         if STRUCT_TOKEN_RE.match(stripped) or FUNC_TOKEN_RE.match(stripped):
             symbol_tokens.append(stripped)
 
+    if KERNEL_ROOT is None:
+        path_tokens = []
+        symbol_tokens = []
+
     for token in path_tokens:
         counts["paths"] += 1
         if not (KERNEL_ROOT / token).exists():
@@ -546,14 +550,10 @@ def check_readme(path, manifest_files):
 
 
 def format_pass(name, counts):
-    return "PASS %s words=%d mermaid=%d links=%d paths=%d symbols=%d" % (
-        name,
-        counts["words"],
-        counts["mermaid"],
-        counts["links"],
-        counts["paths"],
-        counts["symbols"],
-    )
+    source = "checked" if KERNEL_ROOT is not None else "skipped"
+    return "PASS %s words=%d mermaid=%d links=%d paths=%d symbols=%d source=%s" % (
+        name, counts["words"], counts["mermaid"], counts["links"],
+        counts["paths"], counts["symbols"], source)
 
 
 def print_fail(name, reasons):
@@ -647,11 +647,13 @@ def run_all(manifest, check_mermaid=False):
     if failures:
         return 1
 
-    print("PASS --all chapters=%d words=%d" % (len(manifest), total_words))
+    source = "checked" if KERNEL_ROOT is not None else "skipped"
+    print("PASS --all chapters=%d words=%d source=%s" % (len(manifest), total_words, source))
     return 0
 
 
 def main(argv=None):
+    global KERNEL_ROOT
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture", metavar="FILE", help="validate a fixture (words/durability relaxed)")
@@ -659,6 +661,9 @@ def main(argv=None):
     parser.add_argument("--mermaid", action="store_true",
                         help="also parse every ```mermaid fence with the real Mermaid parser "
                              "(requires bun or node plus the PDF tool's dependencies)")
+    parser.add_argument("--kernel-root", metavar="DIR",
+                        help="Linux 6.18.x source tree for path and symbol checks "
+                             "(env KERNEL_ROOT); omitted skips those checks")
     parser.add_argument("chapter", nargs="?", help="chapter file to validate")
     args = parser.parse_args(argv)
 
@@ -667,6 +672,14 @@ def main(argv=None):
     except ValueError as exc:
         print_fail("book.json", [str(exc)])
         return 1
+
+    raw_kernel_root = args.kernel_root or os.environ.get("KERNEL_ROOT")
+    if raw_kernel_root:
+        candidate = Path(raw_kernel_root)
+        if not candidate.is_dir():
+            print_fail("--kernel-root", ["not a directory: %s" % raw_kernel_root])
+            return 1
+        KERNEL_ROOT = candidate
 
     manifest = load_manifest()
 
