@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
  * @property {string} outPath 输出 PDF 路径
  * @property {string} title 书名
  * @property {string|null} subtitle 副标题
+ * @property {string|null} covers 封面基线行取值（如 Linux 6.18.x (x86_64)）
  * @property {number} tocDepth 目录层级（固定为 2）
  * @property {boolean} headed 是否使用有头浏览器调试
  */
@@ -34,6 +35,7 @@ const VALUE_FLAGS = new Map([
   ['--out', 'out'],
   ['--title', 'title'],
   ['--subtitle', 'subtitle'],
+  ['--covers', 'covers'],
 ]);
 
 // 用正斜杠拼接用户可见路径，避免 Windows 下反斜杠影响默认路径的字符串形态。
@@ -73,9 +75,33 @@ function readToolConfig() {
   return parsed;
 }
 
+// 读取 <root>/tools/book.json（可选）；缺必填字段或解析失败时抛错并指明文件。
+function readBookMeta(root) {
+  const metaPath = joinPosix(root, 'tools', 'book.json');
+  if (!existsSync(metaPath)) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(metaPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`书籍元数据解析失败: ${metaPath}（${error.message}）`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`书籍元数据应为 JSON 对象: ${metaPath}`);
+  }
+  for (const key of ['title', 'covers']) {
+    if (typeof parsed[key] !== 'string' || parsed[key].trim() === '') {
+      throw new Error(`书籍元数据缺少必填字段 ${key}: ${metaPath}`);
+    }
+  }
+  if (parsed.subtitle !== undefined && (typeof parsed.subtitle !== 'string' || parsed.subtitle.trim() === '')) {
+    throw new Error(`书籍元数据字段 subtitle 必须为非空字符串: ${metaPath}`);
+  }
+  return parsed;
+}
+
 /**
  * 解析命令行参数并加载构建配置。
- * 优先级：命令行参数 > book.config.json > 默认值。
+ * 优先级：命令行参数 > <root>/tools/book.json > book.config.json > 默认值。
  * @param {string[]} argv 命令行参数（不含程序名）
  * @returns {BuildConfig} 构建配置
  */
@@ -106,14 +132,17 @@ export function loadConfig(argv) {
     throw new Error('缺少必填参数: --root（书稿根目录）');
   }
 
-  // 清单目录名指 <root>/tools 所属的书稿根目录名，用作缺省书名。
-  const title = cli.title ?? fileConfig.title ?? basenamePosix(root);
+  const meta = readBookMeta(root);
+
+  // 书稿根目录名（或 book.json 的 title）用作缺省书名。
+  const title = cli.title ?? meta.title ?? fileConfig.title ?? basenamePosix(root);
+  const subtitle = cli.subtitle ?? meta.subtitle ?? fileConfig.subtitle ?? null;
+  const covers = cli.covers ?? meta.covers ?? fileConfig.covers ?? null;
   const manifestPath = cli.manifest ?? fileConfig.manifest ?? joinPosix(root, 'tools', 'chapters.json');
   const outPath = cli.out ?? fileConfig.out ?? joinPosix(root, 'build', `${title}.pdf`);
-  const subtitle = cli.subtitle ?? fileConfig.subtitle ?? null;
   const headed = cli.headed === true || fileConfig.headed === true;
 
-  return { root, manifestPath, outPath, title, subtitle, tocDepth: 2, headed };
+  return { root, manifestPath, outPath, title, subtitle, covers, tocDepth: 2, headed };
 }
 
 /**

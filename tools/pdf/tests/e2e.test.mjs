@@ -87,3 +87,28 @@ test('从非 tools/pdf 目录以相对 --root 运行构建入口仍通过自检'
   expect(r.stdout).toContain('构建完成');
   expect(existsSync(absOut)).toBe(true);
 }, 180000);
+
+test('仅凭 --root 构建时产物为 <title>.pdf 且封面含标题、副标题与 Covers 基线', () => {
+  const defaultOut = join(root, 'build', 'Mini Book.pdf');
+  rmSync(defaultOut, { force: true });
+
+  const r = spawnSync(
+    'bun',
+    ['run', join(toolsPdfDir, 'build.mjs'), '--root', root],
+    { cwd: toolsPdfDir, encoding: 'utf8' },
+  );
+  if (r.error) throw r.error;
+  expect(r.status).toBe(0);
+  expect(existsSync(defaultOut)).toBe(true);
+
+  const text = spawnSync(
+    'python',
+    ['-c', 'import sys, pymupdf; print(pymupdf.open(sys.argv[1])[0].get_text())', defaultOut],
+    { encoding: 'utf8' },
+  );
+  expect(text.status).toBe(0);
+  expect(text.stdout).toContain('Mini Book');
+  expect(text.stdout).toContain('A Fixture Guide');
+  expect(text.stdout).toContain('Covers Fixture 6.0 (fixture)');
+  expect(text.stdout).not.toContain('日期');
+}, 180000);

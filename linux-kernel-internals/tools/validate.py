@@ -16,16 +16,43 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Fixed by the plan: the verified kernel source tree is the authority for
-# source paths and symbol names.
-KERNEL_ROOT = Path("D:/UTLK/linux-6.18")
+# Set by main() from --kernel-root or the KERNEL_ROOT environment variable.
+# None means the source checks (path existence, symbol index) are skipped.
+KERNEL_ROOT = None
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_ROOT = SCRIPT_DIR.parent
 MANIFEST_PATH = SCRIPT_DIR / "chapters.json"
 CONCEPTS_PATH = SCRIPT_DIR / "concepts.json"
+BOOK_META_PATH = SCRIPT_DIR / "book.json"
 
-STAMP = "Validated against: Linux 6.18.x (x86_64)"
+
+def load_book_meta():
+    """Load and cache tools/book.json; raise ValueError naming the file on bad input."""
+    global _BOOK_META_CACHE
+    if _BOOK_META_CACHE is None:
+        try:
+            with BOOK_META_PATH.open("r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError) as exc:
+            raise ValueError("cannot read %s: %s" % (BOOK_META_PATH.name, exc))
+        if not isinstance(meta, dict):
+            raise ValueError("%s must be a JSON object" % BOOK_META_PATH.name)
+        for key in ("title", "covers"):
+            value = meta.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("%s: missing non-empty '%s'" % (BOOK_META_PATH.name, key))
+        subtitle = meta.get("subtitle")
+        if subtitle is not None and (not isinstance(subtitle, str) or not subtitle.strip()):
+            raise ValueError("%s: 'subtitle' must be a non-empty string when present" % BOOK_META_PATH.name)
+        _BOOK_META_CACHE = meta
+    return _BOOK_META_CACHE
+
+
+def stamp_line():
+    """Return the exact validated-against line chapters and README must carry."""
+    return "Validated against: %s" % load_book_meta()["covers"]
+
 
 WORD_MIN = 10000
 WORD_MAX = 15000
@@ -91,6 +118,27 @@ OBSOLETE_RES = [
     ),
 ]
 
+# Publication rules: reader-facing text must not leak author-machine paths,
+# workspace wording, or repository-internal tooling files.
+LEAK_RES = [
+    re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"),
+    re.compile(r"(?<![A-Za-z0-9-])linux-6\.18\b|linux-kernel-internals-6\.18", re.IGNORECASE),
+    re.compile(r"\blocal\b(?:\s+\S+){0,4}\s+tree\b", re.IGNORECASE),
+    re.compile(r"\bworkspace\b", re.IGNORECASE),
+]
+CHAPTER_LEAK_RES = [
+    re.compile(r"chapters\.json|concepts\.json|book\.json|validate\.py|check-mermaid\.mjs"),
+]
+
+
+def check_publication(text, include_tooling=False):
+    """Return sorted distinct publication-leak tokens found in reader-facing text."""
+    hits = set()
+    for regex in LEAK_RES + (CHAPTER_LEAK_RES if include_tooling else []):
+        hits.update(match.group(0) for match in regex.finditer(text))
+    return sorted(hits)
+
+
 INLINE_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)]+)\)")
 SOURCE_EXT = (".c", ".h", ".S", ".rst")
@@ -107,6 +155,7 @@ TABLE_ROW_RE = re.compile(r"^[ \t]*\|")
 
 _SYMBOL_CACHE = None
 _CONCEPTS_CACHE = None
+_BOOK_META_CACHE = None
 
 
 def load_manifest():
@@ -378,8 +427,9 @@ def validate_chapter(path, manifest, fixture=False):
     counts = {"words": len(text.split()), "mermaid": 0, "links": 0, "paths": 0, "symbols": 0}
 
     stamps = {record[0].strip() for record in records}
-    if STAMP not in stamps:
-        reasons.append("stamp: missing exact line '%s'" % STAMP)
+    stamp = stamp_line()
+    if stamp not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % stamp)
 
     if not fixture and not (WORD_MIN <= counts["words"] <= WORD_MAX):
         reasons.append(
@@ -415,6 +465,10 @@ def validate_chapter(path, manifest, fixture=False):
             path_tokens.append(stripped)
         if STRUCT_TOKEN_RE.match(stripped) or FUNC_TOKEN_RE.match(stripped):
             symbol_tokens.append(stripped)
+
+    if KERNEL_ROOT is None:
+        path_tokens = []
+        symbol_tokens = []
 
     for token in path_tokens:
         counts["paths"] += 1
@@ -491,6 +545,9 @@ def validate_chapter(path, manifest, fixture=False):
 
     reasons.extend(check_concept_spine(text, path, load_concepts(), manifest))
 
+    leak_hits = check_publication(text, include_tooling=True)
+    if leak_hits:
+        reasons.append("publication: %s" % ", ".join(leak_hits))
     return reasons, counts
 
 
@@ -500,26 +557,30 @@ def check_readme(path, manifest_files):
     text = path.read_text(encoding="utf-8", errors="replace")
     reasons = []
     stamps = {line.strip() for line in text.splitlines()}
-    if STAMP not in stamps:
-        reasons.append("stamp: missing exact line '%s'" % STAMP)
+    stamp = stamp_line()
+    if stamp not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % stamp)
     targets = set()
     for target in link_targets(text):
         targets.add(os.path.basename(target.split("#", 1)[0]))
     missing = [name for name in manifest_files if name not in targets]
     if missing:
         reasons.append("links: README.md missing link(s) to: %s" % ", ".join(missing))
+    lines = text.splitlines()
+    expected_h1 = "# %s" % load_book_meta()["title"]
+    if (lines[0].rstrip() if lines else "") != expected_h1:
+        reasons.append("title: first line must be '%s'" % expected_h1)
+    leak_hits = check_publication(text)
+    if leak_hits:
+        reasons.append("publication: %s" % ", ".join(leak_hits))
     return reasons
 
 
 def format_pass(name, counts):
-    return "PASS %s words=%d mermaid=%d links=%d paths=%d symbols=%d" % (
-        name,
-        counts["words"],
-        counts["mermaid"],
-        counts["links"],
-        counts["paths"],
-        counts["symbols"],
-    )
+    source = "checked" if KERNEL_ROOT is not None else "skipped"
+    return "PASS %s words=%d mermaid=%d links=%d paths=%d symbols=%d source=%s" % (
+        name, counts["words"], counts["mermaid"], counts["links"],
+        counts["paths"], counts["symbols"], source)
 
 
 def print_fail(name, reasons):
@@ -613,11 +674,13 @@ def run_all(manifest, check_mermaid=False):
     if failures:
         return 1
 
-    print("PASS --all chapters=%d words=%d" % (len(manifest), total_words))
+    source = "checked" if KERNEL_ROOT is not None else "skipped"
+    print("PASS --all chapters=%d words=%d source=%s" % (len(manifest), total_words, source))
     return 0
 
 
 def main(argv=None):
+    global KERNEL_ROOT
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture", metavar="FILE", help="validate a fixture (words/durability relaxed)")
@@ -625,8 +688,25 @@ def main(argv=None):
     parser.add_argument("--mermaid", action="store_true",
                         help="also parse every ```mermaid fence with the real Mermaid parser "
                              "(requires bun or node plus the PDF tool's dependencies)")
+    parser.add_argument("--kernel-root", metavar="DIR",
+                        help="Linux 6.18.x source tree for path and symbol checks "
+                             "(env KERNEL_ROOT); omitted skips those checks")
     parser.add_argument("chapter", nargs="?", help="chapter file to validate")
     args = parser.parse_args(argv)
+
+    try:
+        load_book_meta()
+    except ValueError as exc:
+        print_fail("book.json", [str(exc)])
+        return 1
+
+    raw_kernel_root = args.kernel_root or os.environ.get("KERNEL_ROOT")
+    if raw_kernel_root:
+        candidate = Path(raw_kernel_root)
+        if not candidate.is_dir():
+            print_fail("--kernel-root", ["not a directory: %s" % raw_kernel_root])
+            return 1
+        KERNEL_ROOT = candidate
 
     manifest = load_manifest()
 

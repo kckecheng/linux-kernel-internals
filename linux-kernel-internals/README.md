@@ -1,12 +1,14 @@
-# Understanding the Linux Kernel 6.18 Internals
+# Linux Kernel Internals
 
-A modern, source-grounded guide to the Linux 6.18.x kernel internals.
+*A Source-Grounded Guide*
+
+Covers Linux 6.18.x (x86_64)
 
 Validated against: Linux 6.18.x (x86_64)
 
 ## Scope
 
-This book covers the Linux 6.18.x LTS kernel on the x86_64 architecture only. Descriptions, configuration defaults, source paths, and symbols are checked against the verified 6.18.x source tree. The original *Understanding the Linux Kernel* serves as a topic map only; the technical content here is written afresh against the 6.18.x sources.
+This book covers the Linux 6.18.x LTS kernel on the x86_64 architecture only. Descriptions, configuration defaults, source paths, and symbols are checked against the upstream Linux 6.18.x source tree. The original *Understanding the Linux Kernel* serves as a topic map only; the technical content here is written afresh against the 6.18.x sources.
 
 ## Contents
 
@@ -75,22 +77,18 @@ The chapters follow a bottom-up path: start with the foundations and hardware ba
 
 ## Validation
 
-Run the whole-book validator from the workspace root (`D:/UTLK`):
+Run the whole-book validator from the book directory:
 
 ```
-python linux-kernel-internals-6.18/tools/validate.py --all
+python tools/validate.py --all
 ```
 
-It checks every manifest chapter and this index. Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the PDF tool's dependencies under `tools/pdf/`):
+Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 6.18.x tree — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
 
 ```
-python linux-kernel-internals-6.18/tools/validate.py --all --mermaid
+python tools/validate.py --all --kernel-root /path/to/linux
 ```
 
-The same Mermaid check is available on its own:
+Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies).
 
-```
-bun tools/pdf/check-mermaid.mjs linux-kernel-internals-6.18/*.md
-```
-
-Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,711, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
+Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,732, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.

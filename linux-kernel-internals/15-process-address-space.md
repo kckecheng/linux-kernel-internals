@@ -345,7 +345,7 @@ The direction of dependency is also worth noting. The address-space layer is a c
 
 **Source-visible versus compiled-in.** Two of the mechanisms described here — transparent huge pages and userfaultfd — are present in the 6.18 source but not enabled in the reference build. Describing their control flow is not the same as claiming that a reference kernel would take those branches. The relevant `CONFIG_*` states are recorded explicitly in section 15.6, and the inline stubs in the corresponding headers are what make the disabled paths compile away. A reader comparing this chapter with a running system should check the boot configuration before expecting a given branch to execute.
 
-**Cross-chapter link discipline.** Every relative link in this document names a file listed in `tools/chapters.json`. There are no external image assets; both diagrams are inline Mermaid so that they remain source-controlled and reviewable. The kernel paths quoted are relative to the source root and refer to files verified to exist in the 6.18 tree. Where a line number is given, it identifies the definition or kernel-doc site used during validation, not a promise that the line will remain stable across kernel releases.
+**Cross-chapter link discipline.** Every relative link in this document names a chapter file of this book. There are no external image assets; both diagrams are inline Mermaid so that they remain source-controlled and reviewable. The kernel paths quoted are relative to the source root and refer to files verified to exist in the 6.18 tree. Where a line number is given, it identifies the definition or kernel-doc site used during validation, not a promise that the line will remain stable across kernel releases.
 
 ## 15.6 Configuration summary
 

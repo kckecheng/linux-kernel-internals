@@ -28,7 +28,7 @@ The separation has two consequences that shape the code. First, the moment a fol
 
 ### 19.1.3 Reference build and scope
 
-The source of truth is the local Linux 6.18 tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build facts that matter here are stated up front and revisited in the configuration summary. The writeback worker lives in `fs/fs-writeback.c`; dirty throttling, dirty-limit calculation, and the folio dirty helpers live in `mm/page-writeback.c`; the page-cache read and writeout helpers live in `mm/filemap.c`; readahead lives in `mm/readahead.c`. These are separate files with separate responsibilities, and this chapter keeps their functions attributed correctly.
+The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build facts that matter here are stated up front and revisited in the configuration summary. The writeback worker lives in `fs/fs-writeback.c`; dirty throttling, dirty-limit calculation, and the folio dirty helpers live in `mm/page-writeback.c`; the page-cache read and writeout helpers live in `mm/filemap.c`; readahead lives in `mm/readahead.c`. These are separate files with separate responsibilities, and this chapter keeps their functions attributed correctly.
 
 Configuration-dependent behavior is always labeled with the exact symbol. In the reference build `CONFIG_MEMCG` is not set, and therefore `CONFIG_CGROUP_WRITEBACK` is not set even though `CONFIG_BLK_CGROUP` is enabled. The compiled branch of the dirty-throttle helpers is the non-cgroup branch. This chapter describes the reference build and does not present the cgroup writeback-domain path as active.
 
@@ -382,7 +382,7 @@ A read or write system call first resolves a descriptor to a `struct file` and t
 
 ## 19.10 Configuration summary
 
-The following table states the configuration facts used in this chapter. All states are for the upstream `arch/x86/configs/x86_64_defconfig` on x86-64 and were checked against the local 6.18 tree.
+The following table states the configuration facts used in this chapter. All states are for the upstream `arch/x86/configs/x86_64_defconfig` on x86-64 and were checked against the 6.18 source tree.
 
 | Symbol | Definition or build anchor | Reference state | Meaning here |
 |---|---|---|---|

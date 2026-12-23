@@ -38,3 +38,36 @@ test('loadManifest 不传 root 时仍从清单路径推导书稿根目录', () =
   const chapters = loadManifest('tests/fixtures/mini-book/tools/chapters.json');
   expect(chapters.map(c => c.file)).toEqual(['01-first-chapter.md', '02-second-chapter.md']);
 });
+
+test('loadConfig 从 <root>/tools/book.json 读取书名、副标题与基线', () => {
+  const cfg = loadConfig(['--root', 'tests/fixtures/mini-book']);
+  expect(cfg.title).toBe('Mini Book');
+  expect(cfg.subtitle).toBe('A Fixture Guide');
+  expect(cfg.covers).toBe('Fixture 6.0 (fixture)');
+  expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Mini Book.pdf');
+});
+
+test('命令行参数优先于 book.json，未覆盖字段仍取 book.json', () => {
+  const cfg = loadConfig(['--root', 'tests/fixtures/mini-book', '--title', 'Other', '--covers', 'Other Covers']);
+  expect(cfg.title).toBe('Other');
+  expect(cfg.covers).toBe('Other Covers');
+  expect(cfg.subtitle).toBe('A Fixture Guide');
+  expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Other.pdf');
+});
+
+test('没有 book.json 的书稿根目录退回旧默认值', () => {
+  const cfg = loadConfig(['--root', 'no-such-book']);
+  expect(cfg.title).toBe('no-such-book');
+  expect(cfg.subtitle).toBe(null);
+  expect(cfg.covers).toBe(null);
+  expect(cfg.outPath).toBe('no-such-book/build/no-such-book.pdf');
+});
+
+test('book.json 缺少必填字段或为空值时抛错并指明文件', () => {
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/缺少必填字段 covers: .*book\.json/);
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/缺少必填字段 covers: .*book\.json/);
+});
+
+test('book.json 解析失败时抛错并指明文件', () => {
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/书籍元数据解析失败: .*book\.json/);
+});
