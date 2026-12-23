@@ -91,4 +91,4 @@ python tools/validate.py --all --kernel-root /path/to/linux
 
 Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies).
 
-Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,732, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
+Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 341,340, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
