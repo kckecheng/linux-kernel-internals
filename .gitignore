@@ -16,4 +16,4 @@ __pycache__/
 tools/pdf/build/
 tools/pdf/tests/fixtures/mini-book/build/
 tools/pdf/node_modules/
-linux-kernel-internals-6.18/build/
+linux-kernel-internals/build/

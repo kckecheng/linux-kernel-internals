@@ -39,8 +39,8 @@ bun run build.mjs --root <书稿根目录> [选项]
 
 ```bash
 cd tools/pdf
-python ../../linux-kernel-internals-6.18/tools/validate.py --all --mermaid
-bun run build.mjs --root ../../linux-kernel-internals-6.18 \
+python ../../linux-kernel-internals/tools/validate.py --all --mermaid
+bun run build.mjs --root ../../linux-kernel-internals \
   --title "Understanding the Linux Kernel 6.18 Internals"
 ```
 
@@ -51,7 +51,7 @@ bun run build.mjs --root ../../linux-kernel-internals-6.18 \
 `check-mermaid.mjs` 提取 Markdown 中的 ```mermaid 围栏，用本机 Chrome 里的 `mermaid.parse()` 逐块解析原始源码（不做任何规范化）：
 
 ```bash
-bun tools/pdf/check-mermaid.mjs linux-kernel-internals-6.18/*.md
+bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
 ```
 
 退出码 0 表示全部围栏可被 Mermaid 13 解析；失败时按 `FAIL <文件>:<行号>: <错误>` 逐条输出并以 1 退出。`validate.py --all --mermaid` 与单章 `validate.py --mermaid <章节>` 内部调用同一检查。

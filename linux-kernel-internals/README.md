@@ -78,19 +78,19 @@ The chapters follow a bottom-up path: start with the foundations and hardware ba
 Run the whole-book validator from the workspace root (`D:/UTLK`):
 
 ```
-python linux-kernel-internals-6.18/tools/validate.py --all
+python linux-kernel-internals/tools/validate.py --all
 ```
 
 It checks every manifest chapter and this index. Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the PDF tool's dependencies under `tools/pdf/`):
 
 ```
-python linux-kernel-internals-6.18/tools/validate.py --all --mermaid
+python linux-kernel-internals/tools/validate.py --all --mermaid
 ```
 
 The same Mermaid check is available on its own:
 
 ```
-bun tools/pdf/check-mermaid.mjs linux-kernel-internals-6.18/*.md
+bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
 ```
 
 Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 331,711, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
