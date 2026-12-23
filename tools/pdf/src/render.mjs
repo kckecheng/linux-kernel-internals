@@ -270,11 +270,14 @@ export function renderBook(chapters, config, anchorMap, read) {
   const subtitle = config.subtitle === null || config.subtitle === undefined
     ? ''
     : `<p class="book-subtitle">${escapeHtml(config.subtitle)}</p>\n`;
+  const covers = config.covers === null || config.covers === undefined
+    ? ''
+    : `<p class="book-covers">Covers ${escapeHtml(config.covers)}</p>\n`;
   const titlePage = [
     '<div class="title-page">',
     `<h1 class="book-title">${escapeHtml(config.title)}</h1>`,
     subtitle.trimEnd(),
-    '<p class="book-date">日期：____________</p>',
+    covers.trimEnd(),
     '</div>',
   ].filter(line => line !== '').join('\n');
 
