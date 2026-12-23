@@ -24,8 +24,35 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_ROOT = SCRIPT_DIR.parent
 MANIFEST_PATH = SCRIPT_DIR / "chapters.json"
 CONCEPTS_PATH = SCRIPT_DIR / "concepts.json"
+BOOK_META_PATH = SCRIPT_DIR / "book.json"
 
-STAMP = "Validated against: Linux 6.18.x (x86_64)"
+
+def load_book_meta():
+    """Load and cache tools/book.json; raise ValueError naming the file on bad input."""
+    global _BOOK_META_CACHE
+    if _BOOK_META_CACHE is None:
+        try:
+            with BOOK_META_PATH.open("r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError) as exc:
+            raise ValueError("cannot read %s: %s" % (BOOK_META_PATH.name, exc))
+        if not isinstance(meta, dict):
+            raise ValueError("%s must be a JSON object" % BOOK_META_PATH.name)
+        for key in ("title", "covers"):
+            value = meta.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("%s: missing non-empty '%s'" % (BOOK_META_PATH.name, key))
+        subtitle = meta.get("subtitle")
+        if subtitle is not None and (not isinstance(subtitle, str) or not subtitle.strip()):
+            raise ValueError("%s: 'subtitle' must be a non-empty string when present" % BOOK_META_PATH.name)
+        _BOOK_META_CACHE = meta
+    return _BOOK_META_CACHE
+
+
+def stamp_line():
+    """Return the exact validated-against line chapters and README must carry."""
+    return "Validated against: %s" % load_book_meta()["covers"]
+
 
 WORD_MIN = 10000
 WORD_MAX = 15000
@@ -107,6 +134,7 @@ TABLE_ROW_RE = re.compile(r"^[ \t]*\|")
 
 _SYMBOL_CACHE = None
 _CONCEPTS_CACHE = None
+_BOOK_META_CACHE = None
 
 
 def load_manifest():
@@ -378,8 +406,9 @@ def validate_chapter(path, manifest, fixture=False):
     counts = {"words": len(text.split()), "mermaid": 0, "links": 0, "paths": 0, "symbols": 0}
 
     stamps = {record[0].strip() for record in records}
-    if STAMP not in stamps:
-        reasons.append("stamp: missing exact line '%s'" % STAMP)
+    stamp = stamp_line()
+    if stamp not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % stamp)
 
     if not fixture and not (WORD_MIN <= counts["words"] <= WORD_MAX):
         reasons.append(
@@ -500,14 +529,19 @@ def check_readme(path, manifest_files):
     text = path.read_text(encoding="utf-8", errors="replace")
     reasons = []
     stamps = {line.strip() for line in text.splitlines()}
-    if STAMP not in stamps:
-        reasons.append("stamp: missing exact line '%s'" % STAMP)
+    stamp = stamp_line()
+    if stamp not in stamps:
+        reasons.append("stamp: missing exact line '%s'" % stamp)
     targets = set()
     for target in link_targets(text):
         targets.add(os.path.basename(target.split("#", 1)[0]))
     missing = [name for name in manifest_files if name not in targets]
     if missing:
         reasons.append("links: README.md missing link(s) to: %s" % ", ".join(missing))
+    lines = text.splitlines()
+    expected_h1 = "# %s" % load_book_meta()["title"]
+    if (lines[0].rstrip() if lines else "") != expected_h1:
+        reasons.append("title: first line must be '%s'" % expected_h1)
     return reasons
 
 
@@ -627,6 +661,12 @@ def main(argv=None):
                              "(requires bun or node plus the PDF tool's dependencies)")
     parser.add_argument("chapter", nargs="?", help="chapter file to validate")
     args = parser.parse_args(argv)
+
+    try:
+        load_book_meta()
+    except ValueError as exc:
+        print_fail("book.json", [str(exc)])
+        return 1
 
     manifest = load_manifest()
 

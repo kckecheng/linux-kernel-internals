@@ -1,6 +1,8 @@
-# Understanding the Linux Kernel 6.18 Internals
+# Linux Kernel Internals
 
-A modern, source-grounded guide to the Linux 6.18.x kernel internals.
+*A Source-Grounded Guide*
+
+Covers Linux 6.18.x (x86_64)
 
 Validated against: Linux 6.18.x (x86_64)
 
