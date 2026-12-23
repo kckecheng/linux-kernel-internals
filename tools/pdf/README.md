@@ -31,18 +31,34 @@ bun run build.mjs --root <书稿根目录> [选项]
 | `--out <path>` | 否 | 输出 PDF，默认 `<root>/build/<title>.pdf` |
 | `--title <str>` | 否 | 书名，默认取书稿根目录名 |
 | `--subtitle <str>` | 否 | 副标题，默认无 |
+| `--covers <str>` | 否 | 封面基线行取值，渲染为 `Covers <str>`；默认取 `<root>/tools/book.json` 的 `covers` |
 | `--headed` | 否 | 使用有头浏览器，便于调试渲染 |
 
-书名等取值优先级：命令行参数 > `book.config.json` > 默认值。生成物写入 `<root>/build/`，已由 `.gitignore` 排除，不纳入版本控制。
+书名、副标题与封面基线取值优先级：命令行参数 > `<root>/tools/book.json` > `book.config.json` > 默认值。生成物写入 `<root>/build/`，已由 `.gitignore` 排除，不纳入版本控制。
+
+### 书稿元数据 `tools/book.json`
+
+书稿可在 `<root>/tools/book.json` 放置元数据，作为书名、副标题与基线行的默认来源：
+
+```json
+{
+  "title": "Book title",
+  "subtitle": "A short subtitle",
+  "covers": "Platform 1.2 (arch)"
+}
+```
+
+`title` 与 `covers` 为必填非空字符串，`subtitle` 可选。缺少必填字段或解析失败时构建报错并指明文件；没有该文件时退回旧默认值（书名取书稿根目录名）。默认产物为 `<root>/build/<title>.pdf`，文件名不带版本号。
 
 ### 本书示例
 
 ```bash
 cd tools/pdf
-python ../../linux-kernel-internals/tools/validate.py --all --mermaid
-bun run build.mjs --root ../../linux-kernel-internals \
-  --title "Understanding the Linux Kernel 6.18 Internals"
+python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-root ../../linux-6.18
+bun run build.mjs --root ../../linux-kernel-internals
 ```
+
+只传 `--root` 即可：书名、副标题与封面基线均来自 `<root>/tools/book.json`，产物为 `linux-kernel-internals/build/Linux Kernel Internals.pdf`。
 
 可从任意目录调用，只要 `--root`、`--manifest`、`--out` 指向正确位置；默认路径均相对 `--root` 解析。
 
