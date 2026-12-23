@@ -26,7 +26,7 @@ The negative boundary is equally important. This chapter does not describe how a
 
 ### 24.1.3 Reference build and configuration facts
 
-The source of truth is the local Linux 6.18 tree and the reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. Four configuration facts determine what a reader should expect on the reference x86_64 build.
+The source of truth is the Linux 6.18 source tree and the reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. Four configuration facts determine what a reader should expect on the reference x86_64 build.
 
 `CONFIG_DEVTMPFS` is `=y` at `arch/x86/configs/x86_64_defconfig:129`, and `CONFIG_DEVTMPFS_MOUNT` is `=y` at line 130. Device nodes backed by `devt` are therefore created automatically and `/dev` is mounted early. This is why a driver that calls `device_add()` with a nonzero `devt` can rely on a node appearing without a userspace `mknod` step. `drivers/base/core.c:3654` guards the node path with `MAJOR(dev->devt)` and calls `devtmpfs_create_node()` at `drivers/base/core.c:3663`.
 

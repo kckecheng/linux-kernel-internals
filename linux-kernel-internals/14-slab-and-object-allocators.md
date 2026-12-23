@@ -318,7 +318,7 @@ Three boundaries are deliberately not crossed. The primitives that make the per-
 
 **Ownership.** SLUB, sheaves, `kmalloc` size classes, `kmem_cache`, the percpu allocator, vmalloc, mempool, and the KASAN interaction points are owned here. Buddy allocation internals, fault handling, synchronization rules, and tracing internals are consumed from their owning chapters rather than repeated. Readers looking for the buddy allocator's free-area layout, watermarks, or compaction algorithm should not expect to find them here.
 
-**Source discipline.** Every symbol named in this chapter was checked against the verified tree at `D:/UTLK/linux-6.18`. The absence of a cache-descriptor header is deliberate: cache declarations are in `include/linux/slab.h`, and the internal descriptor is in `mm/slab.h`. No backtick path in this chapter points at a file that does not exist. Line numbers are included as navigation aids and the source remains authoritative.
+**Source discipline.** Every symbol named in this chapter was checked against the Linux 6.18 source tree. The absence of a cache-descriptor header is deliberate: cache declarations are in `include/linux/slab.h`, and the internal descriptor is in `mm/slab.h`. No backtick path in this chapter points at a file that does not exist. Line numbers are included as navigation aids and the source remains authoritative.
 
 **Naming.** The percpu allocator is referred to by its source spelling throughout, even where older literature writes it with a hyphen. The term "slab" is reserved for the SLUB page descriptor and for the historical family name; the generic software factory is called a cache. This distinction matters when reading `struct slab` next to `struct kmem_cache`.
 
