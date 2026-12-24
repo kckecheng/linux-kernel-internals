@@ -92,3 +92,20 @@ python tools/validate.py --all --kernel-root /path/to/linux
 Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies).
 
 Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 341,218, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
+
+## Building the PDF
+
+One-time prerequisites: Bun, Python 3 with PyMuPDF (`pip install pymupdf`), and Google Chrome (stable). Install the PDF tooling dependencies once from the repository root:
+
+```bash
+cd tools/pdf
+bun install
+```
+
+Then build the book from the repository root:
+
+```bash
+bun tools/pdf/build.mjs --root linux-kernel-internals
+```
+
+This writes `linux-kernel-internals/build/Linux Kernel Internals.pdf` (gitignored) and runs a PyMuPDF self-check on internal links, outline entries, and page count. Mermaid diagrams are rendered to vector graphics as part of the build; if any diagram fails to render, the build aborts. To syntax-check all Mermaid fences beforehand, run `python linux-kernel-internals/tools/validate.py --all --mermaid` (see [Validation](#validation) for full source checks). For all build flags and troubleshooting, see [`tools/pdf/README.md`](../tools/pdf/README.md).
