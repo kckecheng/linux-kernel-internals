@@ -4,9 +4,8 @@ This chapter gives a source-verified, code-level account of the virtual filesyst
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 18.1 Why the VFS exists
+## 18.1 One set of objects for many storage models
 
-### 18.1.1 One set of objects for many storage models
 
 A UNIX-like system wants a single namespace in which a regular file, a directory, a device node, a pipe, and a network filesystem all have names. It also wants system calls such as `open()`, `stat()`, `read()`, `mmap()`, and `fcntl()` to behave consistently even though the backing implementation may be a disk filesystem, a synthetic kernel filesystem, a network client, or a special-purpose in-memory tree. The VFS is the layer that makes this possible. It defines a small set of in-memory object types and operation tables, and it requires each filesystem to adapt its own representation to those types.
 
@@ -34,7 +33,7 @@ The VFS also centralizes policy. Permission checks, path traversal rules, mount 
 
 **Two opens: two offsets.** Finally, if two processes (or `cp` and another reader) open `/mnt/data/file` separately, pathname resolution ends at the same dentry and inode, but each `open()` allocates its own `struct file` with its own `f_pos`, `f_flags`, and `f_cred`. One reader at byte 4096 does not move the other reader's position; `dup()` of a descriptor is different, because it creates another descriptor referring to the *same* `struct file` and therefore shares `f_pos`. [06-system-calls-and-entry.md](06-system-calls-and-entry.md) covers the descriptor table and duplication semantics; the VFS's contribution here is the `struct file` that makes “one path, several independent open states” expressible. Together with `cp`'s two descriptors, this closes the loop: a superblock identifies the mounted filesystem, inodes identify the objects, dentries give them names, mounts and paths place those names in a namespace, and open files carry per-open I/O state.
 
-### 18.1.2 The reference build and the scope of this chapter
+### 18.1.1 The reference build and the scope of this chapter
 
 The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build system anchors are explicit: `fs/Makefile:10-19` compiles `namei.o`, `dcache.o`, `inode.o`, `namespace.o`, `fsopen.o`, `fs_context.o`, and `mnt_idmapping.o` unconditionally as part of `obj-y`; `fs/Makefile:35` compiles `locks.o` only when `CONFIG_FILE_LOCKING` is enabled. `CONFIG_FILE_LOCKING` is defined at `fs/Kconfig:114-116` as a Boolean with `default y`, and it is not named in the defconfig, so its reference-build state is enabled by its Kconfig default.
 

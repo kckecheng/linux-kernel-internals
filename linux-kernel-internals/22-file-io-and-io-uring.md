@@ -4,9 +4,8 @@ This chapter follows a byte of file data from the system call boundary down to t
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 22.1 Why this chapter exists
+## 22.1 The boundary between a system call and a storage request
 
-### 22.1.1 The boundary between a system call and a storage request
 
 A file I/O path has two halves that are easy to conflate. The first half is generic: validate a user buffer, turn a file descriptor into a `struct file`, build a `struct kiocb` and a `struct iov_iter`, choose a method from `struct file_operations`, and account for the bytes moved. That work is the same whether the underlying object lives on an ext4 filesystem, on tmpfs, on a block device, or behind a userspace filesystem daemon. The second half is specific: decide which disk blocks correspond to a file offset, allocate blocks for a write, and turn the resulting extent into a `struct bio` that [20-block-layer.md](20-block-layer.md) can dispatch. The interface between those halves is deliberately narrow, which is why a single call such as `readv` can reach many different storage models through the same function pointer.
 
@@ -14,7 +13,7 @@ A file I/O path has two halves that are easy to conflate. The first half is gene
 
 This chapter starts at the generic half and walks across the boundary. It then shows that `io_uring` does not replace the generic half at all. The asynchronous path builds its own `struct kiocb` and `struct iov_iter` and calls the very same `read_iter` and `write_iter` methods that a synchronous `read` calls. What the asynchronous interface changes is who initiates the work, how the request is described, and how the result is delivered. The storage-side mechanisms underneath are unchanged. Keeping that fact in view prevents two common mistakes: treating `io_uring` as a separate storage stack, and treating the synchronous path as a obsolete mechanism that has been removed from the kernel.
 
-### 22.1.2 What this chapter owns and what it consumes
+### 22.1.1 What this chapter owns and what it consumes
 
 Ownership in this book is assigned per mechanism, not per code path. [18-virtual-filesystem.md](18-virtual-filesystem.md) owns the `struct file`, `struct inode`, `struct dentry`, and `struct super_block` object graph, pathname lookup, and the mount API. This chapter receives a live `struct file` as a given and does not re-derive how it was opened. [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md) owns folios, the xarray that indexes them, readahead policy, dirty tracking, and the flusher workqueue. This chapter names those hooks where a read fills a folio or a write dirties one, but it does not re-explain the writeback algorithm or the LRU. [20-block-layer.md](20-block-layer.md) owns `struct bio`, the request queue, and dispatch. This chapter stops at the point where a bio is submitted with a sector range already decided. [21-filesystems.md](21-filesystems.md) owns the filesystem-specific structures and the mount glue; this chapter treats a filesystem as the provider of an `iomap_ops` table and a set of address-space operations.
 
@@ -22,7 +21,7 @@ The mechanism owned here is the I/O interface itself: the system-call entry poin
 
 > **Concept anchor (C1):** At the operating-system level, privilege separates untrusted user execution from kernel execution, and the system-call boundary is the single controlled crossing at which a service request can be validated before it reaches privileged state. The kernel must implement that crossing as an explicit, hardware-mediated gate: enter at a fixed point, save the user context in a kernel-controlled frame, check arguments, dispatch only to vetted handlers, and restore state on return. Chapter 6 owns syscall entry, the call tables, and seccomp; see [Chapter 6, System calls and entry](06-system-calls-and-entry.md). This chapter begins after that crossing: it takes the descriptor and user buffer already validated at the boundary and describes the generic file-I/O path above the storage layer. The distinction matters for `io_uring`, whose rings are set up through syscalls but whose submission and completion then proceed with far fewer boundary crossings than a synchronous `read` or `write`.
 
-### 22.1.3 Reference build and the configuration facts that matter here
+### 22.1.2 Reference build and the configuration facts that matter here
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`. Four configuration facts should be fixed before any control flow is read.
 

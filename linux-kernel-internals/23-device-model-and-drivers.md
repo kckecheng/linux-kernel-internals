@@ -4,9 +4,8 @@ This chapter describes the driver model that every x86_64 device in Linux 6.18 i
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 23.1 Why this chapter exists
+## 23.1 The problem the device model solves
 
-### 23.1.1 The problem the device model solves
 
 A running kernel has to answer a question that hardware never asks directly: given a device that has just appeared, which piece of code knows how to drive it, and where should a user-space tool look to see that relationship? Before the driver model existed, answer fragments were scattered. Each bus kept its own list of devices, each driver kept its own list of supported hardware, and there was no common namespace in which a device, its driver, and its bus could be observed together. The unified device model replaces that fragmentation with a small set of structures that every subsystem embeds. A single `struct device` is the common currency; a single `struct device_driver` describes code that can claim a device; a single `struct bus_type` describes the channel over which the claim is negotiated. Because all three are rooted in a kobject tree, the same hierarchy automatically produces a sysfs directory tree, a lifetime reference-counting scheme, and a stream of uevents.
 
@@ -16,7 +15,7 @@ The gain is not merely cosmetic. Once every device is a kobject, the kernel gets
 
 The second reason for the chapter is that the driver model is the boundary between discovery and use. Enumeration code in the PCI subsystem or the ACPI layer creates a `struct device` and registers it. Character and block driver code in chapter 24 receives that device and attaches a `cdev` or a `struct gendisk` to it. The handoff is through names and fields established here. A reader who understands `dev_t`, `dev_name()`, `device_add()`, `struct class`, and the `/sys` hierarchy described below will find chapter 24 a short step; a reader who skips this chapter will meet those names without a model of what they mean.
 
-### 23.1.2 Ownership and the cross-chapter boundary
+### 23.1.1 Ownership and the cross-chapter boundary
 
 Ownership in this book is assigned per mechanism. [20-block-layer.md](20-block-layer.md) owns `struct bio`, the request queue, elevator selection, and dispatch; it shows how a block device exposes queue parameters through sysfs, but it deliberately leaves the device-model context of the gendisk to this chapter. This chapter therefore describes how a `struct gendisk` is presented as a `struct device` and placed under the block class, without re-deriving request construction or scheduler behavior. [24-char-and-block-drivers.md](24-char-and-block-drivers.md) owns the major/minor allocation rules, `cdev` registration, and the `struct file_operations` dispatch for device nodes; this chapter stops at the device object and the class that makes a device node possible, and defers the node's `open` and `release` semantics to that chapter.
 
@@ -24,7 +23,7 @@ Several other boundaries matter. [25-iommu-and-dma.md](25-iommu-and-dma.md) owns
 
 The non-interactions are worth stating explicitly. This chapter does not describe how a bio becomes a request, how a request is merged, or how an elevator is chosen. It does not assign a major number to a disk or install a `cdev`. It does not walk an IOMMU page table, program an interrupt controller, or implement a klist. Keeping these edges explicit is what allows each mechanism to have one authoritative description in the book.
 
-### 23.1.3 Reference build and configuration facts
+### 23.1.2 Reference build and configuration facts
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`. The configuration facts that shape this chapter are fixed before any control flow is read.
 

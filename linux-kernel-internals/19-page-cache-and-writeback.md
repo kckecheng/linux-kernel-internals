@@ -4,9 +4,8 @@ This chapter gives a source-verified, code-level account of the page cache and i
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 19.1 Why the page cache and writeback exist
+## 19.1 A cache between files and memory
 
-### 19.1.1 A cache between files and memory
 
 A filesystem stores data on a block device, but a block device is slow compared with main memory and awkward to address at byte granularity. The page cache is the layer that keeps recently used file data in memory and presents it to readers and writers as ordinary memory. Normal reads, writes, and memory mappings go through it; only explicit bypass paths such as direct I/O skip it. The cache is not a copy that exists for its own sake: it is the working set of file data that the kernel can map into a process, search with an offset, and eventually flush back to storage.
 
@@ -20,13 +19,13 @@ The performance argument has a second dimension beyond device speed. A folio in 
 
 > **Concept anchor (C4):** At the operating-system level, virtual memory gives every address space an authoritative software description of which virtual intervals are valid and what backs them, and hardware translation is only a lazily repaired projection of that description, so a valid address need not yet have a present page-table entry. The kernel must maintain that interval map, install translation entries on demand when the hardware reports a miss, and keep the software and hardware views consistent as mappings change. Chapter 15 owns that page-fault and page-table machinery; see [Chapter 15, Process address space](15-process-address-space.md). This chapter touches the invariant only at its file-backed edge: a page-cache folio is both the unit that file I/O fills and the unit that a process maps into its address space, so a fault on a mapped file region resolves to the same folio the cache tracks. That convergence is why the cache and the virtual-memory system share the address-space object rather than keeping separate copies that would need a coherence protocol.
 
-### 19.1.2 Why writeback is a separate problem
+### 19.1.1 Why writeback is a separate problem
 
 Putting data in memory is cheap; getting it out again is not. A process can dirty pages far faster than a storage device can accept them. If the kernel wrote every dirty folio synchronously at the moment of modification, ordinary workloads would stall on device latency. If it never wrote them, memory would fill with unflushable dirty data and a crash would lose an unbounded amount of work. Writeback is the subsystem that resolves this tension. It batches dirty folios, chooses when to submit them, and applies back pressure to the tasks that are dirtying memory too quickly.
 
 The separation has two consequences that shape the code. First, the moment a folio becomes dirty is not the moment it is written. Dirty state is recorded in two places at once: a flag on the folio and a tag in the xarray. The tag makes the folio findable by a writeback walk without scanning every entry, and the flag makes the state cheap to test on the hot path. Second, the decision to write is distributed. A process that dirties memory calls into throttling; a background workqueue wakes periodically; a sync operation asks for data-integrity guarantees. All of them converge on the same address space and the same set of dirty folios, but they arrive through different entry points and with different writeback controls.
 
-### 19.1.3 Reference build and scope
+### 19.1.2 Reference build and scope
 
 The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build facts that matter here are stated up front and revisited in the configuration summary. The writeback worker lives in `fs/fs-writeback.c`; dirty throttling, dirty-limit calculation, and the folio dirty helpers live in `mm/page-writeback.c`; the page-cache read and writeout helpers live in `mm/filemap.c`; readahead lives in `mm/readahead.c`. These are separate files with separate responsibilities, and this chapter keeps their functions attributed correctly.
 

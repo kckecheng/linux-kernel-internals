@@ -4,9 +4,8 @@ This chapter gives a source-verified, code-level account of six concrete filesys
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 21.1 Why filesystems exist
+## 21.1 The layer between VFS and storage
 
-### 21.1.1 The layer between VFS and storage
 
 The virtual filesystem layer supplies one set of objects — superblocks, inodes, dentries, files, mounts — and one set of operations tables through which user code reaches storage. It deliberately does not say how a byte range maps to a sector, how free space is found, how a crash is recovered, or how a name is represented on disk. Those decisions belong to a concrete filesystem. A filesystem is the implementation behind the VFS interface: it fills in the operation tables that chapter 18 describes, it allocates and initializes the private state that hangs off `s_fs_info`, and it provides the `fill_super` callback that VFS invokes when a mount is being constructed. Everything above that boundary sees only the generic objects; everything below it sees block device sectors, in-memory pages, a userspace protocol, or another mounted tree.
 
@@ -16,13 +15,13 @@ This division of labor is why the six filesystems in this chapter look so differ
 
 The value of studying them together is that the shared skeleton becomes visible. Every one of them allocates a private structure, stores it in `s_fs_info`, sets `s_op` to its own `struct super_operations`, creates a root dentry, and returns zero from its fill function. The differences are exactly the parts that the VFS intentionally abstracts away. Once the skeleton is understood, learning a seventh filesystem is a matter of reading its on-disk format and its private structure rather than relearning mount plumbing.
 
-### 21.1.2 Six concrete filesystems, five storage models
+### 21.1.1 Six concrete filesystems, five storage models
 
 The six filesystems were chosen because they span the design space rather than because they are similar. ext4 is the default block filesystem in the reference build and the one most readers will mount first. XFS is a extent-based, allocation-group filesystem with an intent log and aggressive use of btrees. btrfs is a copy-on-write filesystem that treats checksums, RAID, and subvolumes as first-class structures. tmpfs shows what a filesystem looks like when there is no block device at all. FUSE shows what happens when the implementation lives outside the kernel. overlayfs shows how a filesystem can be built entirely out of relationships between other filesystems.
 
 It is worth stating plainly what this chapter does not cover. It does not re-derive the VFS object graph, dentry and inode caching, pathname lookup, or the new mount API; those are owned by [18-virtual-filesystem.md](18-virtual-filesystem.md). It does not re-explain folios, readahead, dirty tracking, or the flusher workqueue; those are owned by [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md). It does not describe how a `struct bio` is turned into a request and dispatched; that is owned by [20-block-layer.md](20-block-layer.md). The mapping from a file offset to a block, and the `iomap` interface through which a filesystem performs that mapping, belongs to [22-file-io-and-io-uring.md](22-file-io-and-io-uring.md); this chapter states only the consumer relationship. Mount namespaces and user namespaces, which affect how these filesystems are mounted and how identifiers are interpreted, belong to [26-namespaces-and-cgroups.md](26-namespaces-and-cgroups.md). Keeping these boundaries explicit prevents the same mechanism from being described twice with subtly different claims.
 
-### 21.1.3 Reference build and scope
+### 21.1.2 Reference build and scope
 
 The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration, and configuration-dependent behavior is labeled with the exact `CONFIG_*` symbol and its state in that build. Four facts should be fixed in the reader's mind before the details follow.
 

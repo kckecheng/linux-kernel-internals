@@ -4,9 +4,8 @@ This chapter gives a source-verified, code-level account of the block layer on x
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 20.1 Why the block layer exists
+## 20.1 The gap between a bio and a device command
 
-### 20.1.1 The gap between a bio and a device command
 
 A filesystem thinks in logical blocks, folios, and byte ranges. A storage device thinks in commands, tags, submission queues, and completion queues. Neither side can use the other's vocabulary directly, and the gap between them is wider than a simple translation of addresses. Requests from many processes arrive at the same disk, they have different priorities and different latency goals, they may be mergeable with one another, they must be throttled when a cgroup exceeds its budget, and they must be retried or timed out when a device misbehaves. The block layer is the subsystem that owns all of those concerns. It accepts a `struct bio` from an upper layer, turns it into a `struct request`, makes the scheduling and accounting decisions that apply to that request, and finally invokes a driver callback that builds the device-specific command.
 
@@ -18,7 +17,7 @@ The boundary is deliberately narrow. This chapter stops at the `queue_rq` callba
 
 > **Concept anchor (C5):** At the operating-system level, asynchronous hardware and software events interrupt the current context, and deferred work separates what must be handled urgently from what can wait; the kernel must provide an event-delivery path that does not lose notifications and a mechanism that runs the late work in a safe context. An I/O completion is exactly such an event: the device signals asynchronously, and the result must reach the submitter without the submitting thread polling or blocking. Chapter 10 owns interrupt delivery and the deferred-work primitives; see [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md). This chapter consumes only the boundary contract: a driver's completion callback re-enters the block layer, which calls `bio_endio()` so the upper layer learns the request finished. It stops at that callback and leaves the interrupt handler and softirq or workqueue machinery to the driver and to chapter 10, naming them only where the queue path depends on them.
 
-### 20.1.2 Why multiqueue replaced the single queue
+### 20.1.1 Why multiqueue replaced the single queue
 
 The historical block layer serialized all I/O to a device through one request queue and one queue lock. That design was acceptable when a disk could accept only a handful of outstanding commands from a single path. Modern NVMe and SCSI devices expose many hardware submission queues, often one per CPU or per group of CPUs, and can execute thousands of commands concurrently. A single lock and a single dispatch list would turn that parallelism into a bottleneck long before the device was saturated.
 
@@ -26,7 +25,7 @@ blk-mq is the answer. It builds a two-level queue hierarchy. Each submitting CPU
 
 The second benefit of the hierarchy is that it gives the I/O scheduler a well-defined place to sit. A scheduler is attached to the request queue as an elevator and is invoked when a batch of requests is ready to be moved from software queues to a hardware queue. It can merge, reorder, and delay requests without the driver knowing that it exists. When no scheduler is active, the layer takes a direct path from the software queue to the hardware dispatch list. Both paths converge on the same `queue_rq` callback, which is why a driver does not need separate code for scheduled and unscheduled I/O.
 
-### 20.1.3 Reference build and scope
+### 20.1.2 Reference build and scope
 
 The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. Configuration-dependent behavior is labeled with the exact `CONFIG_*` symbol and its state in that build. The most important facts are stated here and revisited in the configuration summary. `CONFIG_BLOCK` is enabled by `default y` at `block/Kconfig:5-7`. `CONFIG_BLK_CGROUP` is `=y` at `arch/x86/configs/x86_64_defconfig:15`, overriding its Kconfig default of `n`, and the three quality-of-service options `CONFIG_BLK_CGROUP_IOLATENCY`, `CONFIG_BLK_CGROUP_IOCOST`, and `CONFIG_BLK_CGROUP_IOPRIO` are `=y` at lines 58, 59, and 60 of the same file. `CONFIG_BLK_DEV_IO_TRACE` is `=y` at line 268.
 

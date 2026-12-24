@@ -4,9 +4,8 @@ This chapter describes the driver-side registration and open paths that turn a `
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 24.1 Why this chapter exists
+## 24.1 Two node kinds, one registration problem
 
-### 24.1.1 Two node kinds, one registration problem
 
 A device driver usually has two distinct jobs. The first job is discovery and hardware control: find a controller, map registers, request interrupts, move data, and respond to removal. The second job is presentation: give user space a stable name in `/dev`, arrange that `open()` on that name reaches driver code, and make the object appear in sysfs so that management tools can find it. [23-device-model-and-drivers.md](23-device-model-and-drivers.md) owns the first half's common structure: `struct device`, `struct device_driver`, buses, classes, kobjects, and uevents. [20-block-layer.md](20-block-layer.md) owns the queue side of storage: the `struct bio`, the request queue, tagging, and scheduling. This chapter owns the narrow but essential seam between those halves: how a major/minor pair is allocated, how a character dispatch object is installed, how a disk is made visible, and what happens when a process opens the resulting node.
 
@@ -16,7 +15,7 @@ The seam matters because the same `/dev` namespace contains two kinds of special
 
 The word "registration" is therefore deliberately split here. Character registration means reserving a `dev_t`, initializing a `struct cdev`, and publishing its operation table under that number. Block registration means reserving or receiving a device number, allocating and initializing a `struct gendisk`, adding that disk to the device model and block sysfs, and letting the generic block file operations dispatch into the disk's operation table. A major number alone creates no node, and a device node alone creates no driver behavior. The two are connected by the lookup paths described below.
 
-### 24.1.2 Ownership boundary
+### 24.1.1 Ownership boundary
 
 This chapter consumes names, not implementations, from its neighbors. From chapter 23 it takes `struct device`, `devt`, `dev_name()`, `device_add()`, `struct class`, and the fact that a device object produces a sysfs directory and a uevent stream. It does not re-explain kobject lifetime, bus matching, deferred probe, or power management. From chapter 20 it takes `struct request_queue`, `struct blk_mq_ops`, queue limits, and the idea that a submitted bio becomes a request. It does not re-derive bio splitting, elevator selection, request tagging, or completion. [18-virtual-filesystem.md](18-virtual-filesystem.md) owns `struct inode`, `struct dentry`, and the VFS open machinery; this chapter starts after a special inode already carries a `dev_t`. [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md) owns the mapping and dirty-page behavior that a block file's `f_mapping` participates in. [25-iommu-and-dma.md](25-iommu-and-dma.md) owns DMA mapping and IOMMU domains, which a driver may need for data transfer but which are not part of node registration. [30-modules-and-livepatch.md](30-modules-and-livepatch.md) owns module loading and the `THIS_MODULE` ownership reference that appears in operation tables.
 
@@ -24,7 +23,7 @@ The canonical names produced here are the ones later development guidance should
 
 The negative boundary is equally important. This chapter does not describe how a PCI device is matched to a driver, how a request reaches `queue_rq`, how a folio is written back, how a cgroup throttles I/O, or how an IOMMU translates a DMA address. It explains the objects and functions that make a node exist and that route the first system call into the correct driver method.
 
-### 24.1.3 Reference build and configuration facts
+### 24.1.2 Reference build and configuration facts
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. Four configuration facts determine what a reader should expect on the reference x86_64 build.
 
