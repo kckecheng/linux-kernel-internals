@@ -4,23 +4,22 @@ This chapter follows a shared data item from the moment two execution contexts c
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 12.1 Why synchronization exists
+## 12.1 The three sources of concurrency
 
 A kernel is a concurrent program in which the concurrency is not optional. Multiple processors execute kernel code at the same time, a task can be preempted in the middle of a critical section, and an interrupt can arrive between any two instructions. Each of those facts creates a different failure mode, and the kernel's synchronization subsystem is the collection of mechanisms that make those failures tractable without making the kernel unusably slow.
 
 > **Concept owner (C6):** When several contexts touch shared state, the operating system must supply ordering rules that make the outcome predictable; locks, atomics, and memory barriers are the means by which those rules are stated and enforced. The 6.18 primitives below implement this invariant.
 
-### 12.1.1 The three sources of concurrency
 
 The first source is **SMP**. On a machine with more than one CPU, two threads can execute the same function on the same data at the same instant. A plain C read-modify-write such as `counter++` compiles to a load, an add, and a store; two processors can both load the same value and both store the same result, losing an update. The x86-64 cache-coherence protocol guarantees that each processor eventually sees the other's writes, but it does not make the three-instruction sequence atomic. The fix is either a lock that serializes the sequence or an atomic instruction that performs it in one indivisible step.
 
-The second source is **preemption**. Even on a single CPU, the scheduler may switch tasks while one task is halfway through updating a shared structure. If the second task observes the half-updated structure, it can act on inconsistent state. Disabling preemption for the duration of the critical section is one answer, but it is too coarse as a general policy: it delays scheduling decisions and cannot be used while sleeping. The kernel therefore distinguishes primitives that permit a context switch from those that do not, and this distinction is the main axis of the lock-choice decision tree in section 12.1.3.
+The second source is **preemption**. Even on a single CPU, the scheduler may switch tasks while one task is halfway through updating a shared structure. If the second task observes the half-updated structure, it can act on inconsistent state. Disabling preemption for the duration of the critical section is one answer, but it is too coarse as a general policy: it delays scheduling decisions and cannot be used while sleeping. The kernel therefore distinguishes primitives that permit a context switch from those that do not, and this distinction is the main axis of the lock-choice decision tree in section 12.1.2.
 
 The third source is **interrupts and bottom halves**. A hardirq handler can interrupt task context on the same CPU, and a softirq can run at the return from an interrupt. Both can touch data that a task was modifying. The classic remedy is to disable interrupts or bottom halves while holding the lock, which is why the spinlock family has `spin_lock_irqsave()` and `spin_lock_bh()` variants. The interrupt and softirq delivery model itself is owned by [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md); this chapter takes that context model as given and describes only the locking consequences.
 
 There is a fourth, quieter source: **device DMA**. A device can write into memory without any CPU executing instructions. The kernel cannot lock a device out with a spinlock; it uses DMA barriers and cache-coherency rules instead. Those are part of the memory-model discussion in section 12.3.10.
 
-### 12.1.2 The two axes: context and duration
+### 12.1.1 The two axes: context and duration
 
 Every kernel lock sits at the intersection of two questions.
 
@@ -30,7 +29,7 @@ The second question is **how long the critical section runs**. Short, non-sleepi
 
 The two axes are not independent. A lock that never sleeps can be used in more contexts, but a lock that spins cannot protect a long operation. The kernel's answer is a family of related primitives rather than one universal lock, and the decision tree below is the practical summary of that family.
 
-### 12.1.3 The lock-choice decision tree
+### 12.1.2 The lock-choice decision tree
 
 The first required diagram is a decision tree for choosing a primitive. It starts with the context in which the lock is acquired, then narrows by access pattern and critical-section length. The leaf nodes are the primitives described in section 12.2.
 
@@ -60,7 +59,7 @@ flowchart TD
 
 The tree is deliberately biased toward the simple primitives. RCU and seqlocks appear at the end because they are *optimizations* that relax the guarantee: RCU lets readers run concurrently with a writer and delays reclamation, while a seqlock lets a reader retry instead of blocking the writer. Neither is a drop-in replacement for a mutex; both require a specific data discipline described in sections 12.3.8 and 12.3.4.
 
-### 12.1.4 Where this chapter fits
+### 12.1.3 Where this chapter fits
 
 This chapter consumes the interrupt context described in [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md) and the timer context described in [Chapter 11, Time and timers](11-time-and-timers.md). The `rcu_core()` softirq and the RCU grace-period kthread are both driven by machinery introduced there; the grace-period kthread's wait and the callback batching limits use jiffies and the scheduling clock. This chapter does not re-derive softirq dispatch or timer expiry.
 
@@ -68,7 +67,7 @@ It also produces two canonical mechanisms that later chapters link back to. The 
 
 Ownership boundaries matter here because synchronization is used everywhere. This chapter does not describe how a sleeping task is queued and selected by the scheduler; that is [Chapter 05, Scheduling](05-scheduling.md). It does not describe syscall or signal entry, even though those paths use RCU; those are [Chapter 06, System calls and entry](06-system-calls-and-entry.md) and [Chapter 07, Signals](07-signals.md). It does not describe address-space implementation, block-I/O completion, or tracing internals; those are [Chapter 15, Process address space](15-process-address-space.md), [Chapter 19, Page cache and writeback](19-page-cache-and-writeback.md), and [Chapter 28, Tracing and observability](28-tracing-and-observability.md).
 
-### 12.1.5 Deadlock, lock ordering, and wait/wound
+### 12.1.4 Deadlock, lock ordering, and wait/wound
 
 A lock prevents one class of bugs and introduces another. If two tasks each hold one lock and each tries to acquire the other, both wait forever: a classic deadlock. The kernel's general defense is a **lock order**: every subsystem documents the sequence in which its locks may be taken, and lockdep verifies that the observed order is consistent across the whole system. The `subclass` argument to `mutex_lock_nested()` and `spin_lock_nested()` exists precisely so that genuinely different instances of the same lock class can be assigned distinct levels without defeating the checker.
 
@@ -186,7 +185,7 @@ Two supporting structures deserve a closer look because they explain behavior th
 
 ### 12.2.9 `struct lockdep_map` and `struct lock_class_key`
 
-Lockdep's runtime state is attached to each lock through `struct lockdep_map`, defined at `include/linux/lockdep_types.h:186`. It holds a `struct lock_class_key *key`, a small array of cached `struct lock_class` pointers, a `struct lockdep_map *instance` for lock classes that share a key, and fields describing which contexts have used the lock. The `wait_type_inner` and `wait_type_outer` fields come from `enum lockdep_wait_type` and are the machine-readable form of the context rules in section 12.1.2: `LD_WAIT_SPIN` for spinning locks, `LD_WAIT_SLEEP` for sleeping locks, `LD_WAIT_FREE` for wait-free mechanisms such as RCU.
+Lockdep's runtime state is attached to each lock through `struct lockdep_map`, defined at `include/linux/lockdep_types.h:186`. It holds a `struct lock_class_key *key`, a small array of cached `struct lock_class` pointers, a `struct lockdep_map *instance` for lock classes that share a key, and fields describing which contexts have used the lock. The `wait_type_inner` and `wait_type_outer` fields come from `enum lockdep_wait_type` and are the machine-readable form of the context rules in section 12.1.1: `LD_WAIT_SPIN` for spinning locks, `LD_WAIT_SLEEP` for sleeping locks, `LD_WAIT_FREE` for wait-free mechanisms such as RCU.
 
 `struct lock_class_key` is declared at `include/linux/lockdep_types.h:75`. A static key of this type is the identity of a lock class; all locks initialized with the same key are treated as the same class by the validator, which is how lockdep detects a single lock being acquired recursively with inconsistent nesting. The inclusion of `struct lockdep_map` in `spinlock_t`, `struct mutex`, `struct rw_semaphore`, and `seqcount_t` is conditional on `CONFIG_DEBUG_LOCK_ALLOC`, which is not set in the reference build; the fields are therefore absent from the compiled structures even though the source definitions show them.
 
@@ -341,7 +340,7 @@ When a normal grace period is too slow, `synchronize_rcu_expedited()` requests a
 
 Normal RCU read-side critical sections may not sleep in the reference build, because `CONFIG_PREEMPT_RCU` is not set. Some subsystems need RCU-style protection around code that can sleep — for example, a notifier call chain that takes a mutex. Sleepable RCU, or SRCU, provides this. `struct srcu_struct`, defined at `include/linux/srcutree.h:102`, holds a per-CPU `srcu_ctr` pointer for the read-side counters, a per-CPU `srcu_data` array, and a pointer to `struct srcu_usage`, which carries the update-side `srcu_node` combining tree. Readers call `srcu_read_lock()` and `srcu_read_unlock()`, which return and consume an index into the counter array. The dual counters allow SRCU to track two overlapping grace periods, so a new reader can enter while the previous epoch's grace period is still completing.
 
-The writer calls `synchronize_srcu()`, which waits until every reader that was active at the time of the call has exited, regardless of which CPU it ran on or whether it slept. The asynchronous form is `call_srcu()`. The cost is that SRCU read-side operations are more expensive than ordinary RCU: they involve a per-CPU counter increment and decrement rather than a single preempt-disable. SRCU is therefore used only where sleeping readers are genuinely required, and its implementation lives in `kernel/rcu/srcutree.c`, separate from the tree RCU described in section 12.3.14. The choice between RCU and SRCU is part of the lock-choice decision tree in section 12.1.3: if the protected code can sleep, plain RCU is not an option.
+The writer calls `synchronize_srcu()`, which waits until every reader that was active at the time of the call has exited, regardless of which CPU it ran on or whether it slept. The asynchronous form is `call_srcu()`. The cost is that SRCU read-side operations are more expensive than ordinary RCU: they involve a per-CPU counter increment and decrement rather than a single preempt-disable. SRCU is therefore used only where sleeping readers are genuinely required, and its implementation lives in `kernel/rcu/srcutree.c`, separate from the tree RCU described in section 12.3.14. The choice between RCU and SRCU is part of the lock-choice decision tree in section 12.1.2: if the protected code can sleep, plain RCU is not an option.
 
 ### 12.3.17 Futexes: the user/kernel boundary
 
@@ -361,7 +360,7 @@ Lockdep is a runtime validator that checks locking rules rather than just detect
 
 `lockdep_assert_held()` and `lockdep_assert_in_rcu_read_lock()` are the assertion macros used to state preconditions in code. The latter is defined at `include/linux/rcupdate.h:440` and warns when code that requires RCU protection is called outside a read-side critical section. The underlying `struct lockdep_map` is embedded in each lock type under `CONFIG_DEBUG_LOCK_ALLOC`, and lock classes are registered with `lockdep_register_key()` and `struct lock_class_key`.
 
-Lockdep is enabled by `CONFIG_PROVE_LOCKING`, which is `default n` at `lib/Kconfig.debug:1366` and selects `CONFIG_DEBUG_LOCK_ALLOC` at `lib/Kconfig.debug:1493` and `CONFIG_DEBUG_MUTEXES` at `lib/Kconfig.debug:1461`. None of these appear in the reference defconfig, so lockdep is **not set** in the reference build and the `dep_map` fields are compiled out. The design of `enum lockdep_wait_type` in `include/linux/lockdep_types.h` — with `LD_WAIT_SPIN`, `LD_WAIT_CONFIG`, and `LD_WAIT_SLEEP` — is what lets the validator reason about the context rules in section 12.1.2 even though a given build may compile the annotations away.
+Lockdep is enabled by `CONFIG_PROVE_LOCKING`, which is `default n` at `lib/Kconfig.debug:1366` and selects `CONFIG_DEBUG_LOCK_ALLOC` at `lib/Kconfig.debug:1493` and `CONFIG_DEBUG_MUTEXES` at `lib/Kconfig.debug:1461`. None of these appear in the reference defconfig, so lockdep is **not set** in the reference build and the `dep_map` fields are compiled out. The design of `enum lockdep_wait_type` in `include/linux/lockdep_types.h` — with `LD_WAIT_SPIN`, `LD_WAIT_CONFIG`, and `LD_WAIT_SLEEP` — is what lets the validator reason about the context rules in section 12.1.1 even though a given build may compile the annotations away.
 
 ### 12.3.20 A note on debug annotations and build variants
 

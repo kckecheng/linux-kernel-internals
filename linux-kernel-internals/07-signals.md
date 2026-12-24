@@ -4,7 +4,7 @@ This chapter follows one signal from its generation in kernel code, through the 
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 7.1 Why the signal subsystem exists
+## 7.1 Asynchronous events and synchronous delivery
 
 A running program is normally in control of its own instruction stream. It calls functions, loops, branches, and returns in an order that its own code determines. Some events, however, cannot wait for the program to cooperate. A hardware fault needs the current instruction reported precisely. A terminal needs to interrupt a foreground job. A parent needs to be told that a child exited. A timer needs to expire while a thread is sleeping. A kernel subsystem needs to tell a process that a policy decision killed an operation. Signals are the kernel's uniform answer to all of those cases: a small integer, optionally accompanied by a structured information block, that is recorded against a task and acted on when the task next reaches a point where the kernel can safely change what it runs.
 
@@ -26,7 +26,6 @@ Second, signals share a thread group. A process with several threads has one `st
 
 Third, delivery changes the target's user-visible register state. The kernel builds a frame on the user stack, writes the signal number and pointers into argument registers, and points the instruction pointer at the handler. When the handler returns, a small piece of user code calls the sigreturn syscall, and the kernel restores the original frame. Any mistake in the frame layout is an ABI break, so the x86-64 frame has a fixed order and a mandatory restorer pointer. Section 7.2.4 and section 7.3.5 give the exact layout.
 
-### 7.1.1 Where this chapter fits
 
 The task fields that hold signal state were introduced in [Chapter 4, Processes and threads](04-processes-and-threads.md). This chapter consumes them and gives them meaning: `blocked`, `real_blocked`, `saved_sigmask`, `pending`, `signal`, `sighand`, and the alternate signal-stack fields are all interpreted here. The `struct kernel_siginfo` type was introduced at the syscall boundary in [Chapter 6, System calls and entry](06-system-calls-and-entry.md), where a rejected call becomes a `SIGSYS` request. This chapter owns the generation, queueing, and delivery of that request; it does not restate how the syscall filter produced it.
 
@@ -34,7 +33,7 @@ The canonical names produced here are used elsewhere. [Chapter 9, Program execut
 
 There is a deliberate negative scope. This chapter does not describe the syscall entry assembly, the shared return-to-user work, the seccomp action ranking, or the vDSO; [Chapter 6, System calls and entry](06-system-calls-and-entry.md) owns all of those. It does not describe how an exception vector reaches the C handler; that is [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md). It does not describe the scheduler's choice of which thread to run; that is [Chapter 5, Scheduling](05-scheduling.md). Where those paths call into signal code, this chapter names the call and follows it only until it re-enters the owning subsystem.
 
-### 7.1.2 A vocabulary that prevents confusion
+### 7.1.1 A vocabulary that prevents confusion
 
 A *signal number* is a small positive integer. Numbers below `SIGRTMIN` are the traditional signals, most with a fixed meaning; numbers from `SIGRTMIN` upward are real-time signals, which queue multiple instances. A *disposition* is the action associated with a number: a handler address, `SIG_IGN`, or `SIG_DFL`. A *blocked mask* is a set of numbers that are not currently eligible for delivery. A *pending signal* is a number that has been generated but not yet consumed. A *queued signal* is a pending signal whose information block was actually stored in a `struct sigqueue`; a pending signal without a queue entry carries only synthesized information.
 
@@ -42,7 +41,7 @@ A *handler* is user code. A *restorer* is user code that calls sigreturn after t
 
 Keeping these apart matters because several are similarly named in the source. `struct k_sigaction` is the kernel's copy of a user disposition; `struct ksignal` is the transient bundle that carries a chosen signal from `get_signal()` to the frame builder; `struct sigqueue` is a queued information block, not a wait queue; and `struct signal_struct` is process-wide state, not a signal instance. Section 7.2 defines each in turn.
 
-### 7.1.3 Two distinctions that shape every path
+### 7.1.2 Two distinctions that shape every path
 
 The first distinction is between traditional and real-time numbers. `include/uapi/asm-generic/signal.h:7` defines `_NSIG` as 64, and `SIGRTMIN` and `SIGRTMAX` carve the upper portion of that range into real-time signals. Traditional signals below `SIGRTMIN` have fixed meanings: `SIGCHLD` reports a child state change, `SIGALRM` reports a timer, `SIGTERM` requests termination, `SIGSEGV` reports an invalid access. Real-time signals have no predefined meaning; the program decides what they mean and may queue several instances. The kernel treats the two classes differently at generation time, as `legacy_queue()` shows, and that difference is visible to applications: a burst of traditional signals can collapse into one handler invocation, while a burst of real-time signals sent with payloads produces one invocation per send. Programs that use signals as notifications must therefore choose their numbers deliberately rather than treating all numbers as interchangeable.
 
@@ -50,7 +49,7 @@ The second distinction is between synchronous and asynchronous signals. A synchr
 
 These distinctions also explain the two consumers of a pending signal. A handler receives the signal through a frame and runs in the interrupted program's context, with the interrupted mask augmented by `sa_mask`. A signalfd receives the same pending bit through a file descriptor and runs in an ordinary event loop, with no frame and no register rewrite. Both consume the same state, and section 7.3.6 explains why a program normally blocks a signal it intends to read through a descriptor.
 
-### 7.1.4 A source map for navigation
+### 7.1.3 A source map for navigation
 
 Three files cover almost every question a reader will have. `kernel/signal.c` is the generic layer: disposition management, generation, queueing, pending recomputation, dequeue, the delivery decision engine, and the forced-signal helpers. `arch/x86/kernel/signal.c` is the architecture layer: the return-to-user hook, syscall restart decisions, the frame dispatcher, stack placement, and bad-frame reporting. `arch/x86/kernel/signal_64.c` is the native 64-bit implementation of the frame and its inverse, sigreturn. The type definitions cluster in `include/linux/signal_types.h` and `include/linux/sched/signal.h`, while `include/uapi/asm-generic/signal.h` and `arch/x86/include/uapi/asm/sigcontext.h` define the user-visible constants and register layout.
 

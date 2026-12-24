@@ -4,7 +4,7 @@ This chapter follows an event from the moment a device or the CPU raises it, thr
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 10.1 Why interrupts and exceptions exist
+## 10.1 Exceptions and interrupts: two streams through one door
 
 A general-purpose operating system has to respond to events that are not caused by the instruction currently executing. A disk finishes a transfer, a network card receives a packet, a timer expires, a keyboard key is pressed, or the hardware detects a condition that makes the current instruction impossible to complete. None of these events fit the ordinary model of a program calling a function and receiving a return value. They arrive asynchronously with respect to user code, they must be serviced with bounded latency, and they must not corrupt the state of the code they interrupted. The kernel's interrupt and exception machinery is the set of conventions that makes this possible.
 
@@ -12,7 +12,6 @@ A general-purpose operating system has to respond to events that are not caused 
 
 The design problem splits into two halves. The first half is **delivery**: how does the machine find the right handler, and how does it arrange a safe execution environment for that handler? The second half is **deferral**: how much work may be done in the environment the hardware gave us, and where does the rest of it go? Almost every structure and function in this chapter exists to answer one of those two questions. The delivery half is dominated by the interrupt descriptor table (IDT), the local APIC, the I/O APIC, message-signaled interrupts, and irq domains. The deferral half is dominated by threaded interrupts, softirqs, tasklets, and workqueues.
 
-### 10.1.1 Exceptions and interrupts are two streams through one door
 
 The x86-64 architecture delivers both synchronous exceptions and asynchronous interrupts through the same hardware table. Chapter 2 established the descriptor model: the IDT is an array of 256 `gate_desc` entries, a vector is an index into it, a gate can select an interrupt stack through the `ist` field of its `struct idt_bits`, and an interrupt gate clears interrupts on entry while a trap gate does not. This chapter does not re-derive those facts. What it adds is the software layer above the gate: which vectors are reserved for exceptions, which are handed to the local APIC, which are system vectors used for interprocessor interrupts, and how a device vector is resolved to a Linux irq number and a driver callback.
 
@@ -20,7 +19,7 @@ A **synchronous exception** is caused by the instruction stream itself. A page f
 
 The practical consequence is that interrupt context is a distinct execution environment. It has no user process behind it, cannot sleep, cannot be preempted by the scheduler in the ordinary way, and runs on a dedicated stack on x86-64. A handler that needs to allocate memory with `GFP_KERNEL`, take a mutex, or wait for I/O must move that work to a context where those operations are legal. The entire deferral half of this chapter is an answer to that constraint.
 
-### 10.1.2 A vocabulary that fixes the layers
+### 10.1.1 A vocabulary that fixes the layers
 
 The kernel uses a small set of names for the layers between a device and a driver, and confusing them makes the code hard to read.
 
@@ -34,7 +33,7 @@ The kernel uses a small set of names for the layers between a device and a drive
 
 Keeping vector, hwirq, and irq separate is essential on x86-64. A single MSI-X device may expose many vectors; an I/O APIC pin has a global system interrupt number; a hierarchical domain may translate that number through an interrupt-remapping layer before assigning a local APIC vector. The same physical event can therefore have three different numbers at three different layers at the same time.
 
-### 10.1.3 Where this chapter fits
+### 10.1.2 Where this chapter fits
 
 This chapter consumes the hardware exception model of [Chapter 2, x86-64 hardware foundations](02-x86-64-hardware-foundations.md), including the IDT descriptor layout, `struct pt_regs`, the interrupt stack table, and the distinction between faults, traps, and interrupts. Chapter 2 describes how FRED is configured as an alternative to IDT delivery; this chapter describes the delivery path itself once either mechanism is active.
 
@@ -42,7 +41,7 @@ This chapter produces the canonical names used elsewhere in the book. `request_i
 
 The ownership boundary is strict in one direction. This chapter describes how an interrupt is delivered and how kernel work is deferred. It does not decide which device should receive an interrupt, which block request completed, which timer expired, or which lock protects a shared object. Those decisions live in the owning chapters; the mechanisms described here are the substrate they run on.
 
-### 10.1.4 The interrupt path at a glance
+### 10.1.3 The interrupt path at a glance
 
 The diagram below is the end-to-end path for a normal device interrupt on x86-64. Each box names a function or structure that is examined in detail in section 10.3.
 
@@ -73,7 +72,7 @@ flowchart TD
 
 The key observation is that the hardirq handler is only one short segment of this path. Before it runs, the vector must be translated to a descriptor and the flow handler must decide whether the line is enabled and whether a oneshot interrupt must be masked. After it returns, the interrupt controller must be end-of-interrupt'ed and the exit path may run softirqs. A driver author sees only the `action->handler()` box; the kernel internals are everything around it.
 
-### 10.1.5 The three execution contexts
+### 10.1.4 The three execution contexts
 
 Kernel code runs in three broadly different contexts, and the choice of deferral mechanism is really a choice of which context should execute a piece of work.
 
@@ -117,7 +116,7 @@ flowchart LR
 
 Workqueues are the only one of these mechanisms whose callbacks may sleep. Softirqs and tasklets are deliberately restricted to non-sleeping work; if a softirq handler needs to block, it must hand the work to a workqueue. The `bh_worker()` path shown in the diagram is the 6.18 bridge that lets workqueues be serviced from the softirq of a tasklet action, which is why tasklets and workqueues appear together in the same figure.
 
-### 10.1.6 The cost model and why deferral exists
+### 10.1.5 The cost model and why deferral exists
 
 Every interrupt has a cost that is not visible in the handler's source. A device interrupt forces the processor to abandon whatever instruction stream it was executing, save a register frame, possibly switch stacks, change privilege and interrupt-enable state, run the handler, restore the frame, and return. On a modern core each of those transitions touches pipeline and cache state that the interrupted program may have been relying on. At low rates the cost is negligible. At high rates — a ten-gigabit network interface receiving small packets, a storage controller completing thousands of commands per second — the transitions dominate. Deferral is the mechanism the kernel uses to keep the expensive part small.
 

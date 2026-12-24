@@ -4,7 +4,7 @@ This chapter follows the kernel objects behind byte streams, System V semaphore 
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 8.1 Why interprocess communication exists
+## 8.1 Crossing the address-space boundary
 
 A process is an address-space boundary. The `struct mm_struct` described in [Chapter 4, Processes and threads](04-processes-and-threads.md) and [Chapter 15, Process address space](15-process-address-space.md) gives a task the illusion that it owns memory, and the file descriptor table gives it a private set of open files. That isolation is what makes independent programs possible, but programs rarely stay independent. A shell pipeline needs one program's output to become another program's input. A database needs several workers to agree on a counter without each one rewriting the other's copy. A server may want to hand typed work items to a pool of threads without exposing a shared heap. A container runtime needs two unrelated workloads to use the same numeric IPC identifiers without seeing each other's objects.
 
@@ -18,7 +18,6 @@ Second, *lifetime*. An object may be removed while a thread is using it. The ker
 
 Third, *blocking*. A full pipe, a semaphore operation that would take a count negative, an empty message queue, and a POSIX queue at its capacity all require a sleeper and a waker. The code consistently tries to do the work on the producer or consumer that can make progress, prepare wakeups while holding the object lock, and deliver the actual wakeups after dropping locks. Understanding that split explains why several functions below end in a queue-scanning helper rather than a direct `wake_up()` call. It also explains why a woken task is often forbidden from touching the object again: the object may already have been removed and freed by the time the task runs.
 
-### 8.1.1 A comparison that fixes the vocabulary
 
 The diagram below places the mechanisms by the abstraction they expose. It is a map of *what* crosses the process boundary, not of implementation layers; the implementation layers are named in the sections that follow.
 
@@ -67,7 +66,7 @@ That orthogonality is easy to miss because the four families reach the namespace
 
 **POSIX message queues: priority and notification.** A POSIX queue adds ordering and asynchronous notification to the descriptor model. `mq_send()` takes a `msg_prio` in the range `0` through `MQ_PRIO_MAX - 1` (`MQ_PRIO_MAX` is 32768 in `include/uapi/linux/mqueue.h:24`); `do_mq_timedsend()` at `ipc/mqueue.c:1062` stores that priority in `msg_ptr->m_type`, and `mq_receive()` returns it through `u_msg_prio` at `ipc/mqueue.c:1249`. `msg_insert()` at `ipc/mqueue.c:191` orders messages by `m_type` in the priority tree, appending equal priorities in arrival order, while `msg_get()` at `ipc/mqueue.c:248` removes from `msg_tree_rightmost`: the highest priority is delivered first, and the queue behaves as FIFO within one priority. `mq_notify()` at `ipc/mqueue.c:1291` registers a `struct sigevent` for `SIGEV_SIGNAL` or `SIGEV_THREAD`; `__do_notify()` at `ipc/mqueue.c:784` delivers a signal with `SI_MESGQ` for `SIGEV_SIGNAL` — translating the sender's credentials into the registered `notify_user_ns` (`ipc/mqueue.c:813`) and checking `notify_self_exec_id` so the notification does not follow an `exec()` into an unrelated program (`ipc/mqueue.c:822-827`) — or a netlink socket message with a cookie for `SIGEV_THREAD` (`ipc/mqueue.c:831-834`). Notification is edge-triggered: it fires only on the empty-to-non-empty transition (`info->attr.mq_curmsgs == 1`) and clears `notify_owner`, so a receiver must register again to be notified of the next arrival. §8.2.8 and §8.3.6 describe the tree, wait queues, and notification state that carry these contracts.
 
-### 8.1.2 Where this chapter fits
+### 8.1.1 Where this chapter fits
 
 [Chapter 4, Processes and threads](04-processes-and-threads.md) owns `struct task_struct`, `struct nsproxy`, and the clone-time decision to copy or share resources. It explains why `CLONE_NEWIPC` reaches `copy_ipcs()` and why `CLONE_SYSVSEM` affects semaphore undo state; this chapter explains what the resulting objects contain. [Chapter 6, System calls and entry](06-system-calls-and-entry.md) owns the syscall boundary used by every function named here. [Chapter 7, Signals](07-signals.md) owns signal generation and delivery; POSIX message queue notification uses a signal constructed by the queue code, but the rules for pending signals belong there.
 

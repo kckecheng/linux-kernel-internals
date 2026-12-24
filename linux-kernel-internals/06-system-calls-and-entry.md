@@ -4,7 +4,7 @@ This chapter follows one x86-64 system call from the `syscall` instruction in us
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 6.1 Why the syscall boundary exists
+## 6.1 The system-call boundary
 
 A user program cannot read a file, create a thread, or change its address space by writing to an ordinary memory location. Those operations require privileges that the kernel holds and that user code does not. The system-call boundary is the controlled doorway between the two. On x86-64 the doorway is a single instruction, `syscall`, and a single kernel entry symbol. Everything interesting about the boundary is what the kernel does immediately after that instruction and immediately before it returns.
 
@@ -30,7 +30,6 @@ The boundaries of ownership are deliberately narrow. [Chapter 28, Tracing and ob
 
 Two reading habits help. Treat a symbol as an address, not a concept: `entry_SYSCALL_64()` is the assembly symbol in `arch/x86/entry/entry_64.S`, and `do_syscall_64()` is the C function in `arch/x86/entry/syscall_64.c`. Second, distinguish the saved register frame from the live hardware registers. After `entry_SYSCALL_64()` builds `struct pt_regs`, most kernel code reads and writes the frame, not the physical registers. A tracer or filter that changes the frame changes what the syscall sees and what the task resumes with; a change to a physical register without changing the frame would be lost on return.
 
-### 6.1.1 Vocabulary and reading scope
 
 Three terms recur and are easy to confuse. The *entry path* is the assembly and C code that runs from the user instruction to the first instruction of the handler. The *dispatch path* is the bounds check, generated switch, and stub that turn a number into a typed C call. The *exit path* is everything from the handler's return value back to user execution, including audit, tracing, ptrace, context tracking, and the choice between `sysret` and `iret`. This chapter follows all three, but it uses "entry" for the first unless it says "entry and exit" explicitly.
 

@@ -4,7 +4,7 @@ This chapter follows one `execve()` from the syscall boundary through binary-for
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 9.1 Why program execution exists
+## 9.1 Turning an inert file into a live process
 
 A file on disk is inert. It has bytes, an inode, permissions, and perhaps a setuid bit, but it has no address space, no registers, no signal disposition, and no identity. Program execution is the kernel's transaction for turning that inert object into a live image in an already-running thread, replacing nearly everything about that thread while preserving the things the rest of the system depends on: its process identifier, its thread-group membership, its file-descriptor table structure, and its relationship to a parent. The transaction is simultaneously a loader, a security checkpoint, and an identity transition. Understanding it requires holding three different problems in mind at once.
 
@@ -20,7 +20,6 @@ The third problem is **identity transition**. A program image may request a chan
 
 These three problems explain why exec is one of the most carefully ordered paths in the kernel. Nearly every step has a comment explaining why it must happen before or after some other step. The ordering is not incidental; it is the contract that keeps a partial failure from becoming a security exposure or an unkillable process.
 
-### 9.1.1 A comparison that fixes the vocabulary
 
 It helps to distinguish four words that are easy to blur together. A **binary format** is a class of file that a `struct linux_binfmt` handler knows how to load, such as ELF or a script. An **executable** is the file originally named by the syscall, stored in `bprm->file`. An **interpreter** is a second file that the kernel opens and loads on behalf of the first, stored in `bprm->interpreter` and then swapped into `bprm->file` by the dispatch loop. A **personality** is a set of low-byte ABI selector bits plus high-byte compatibility flags stored in `task_struct.personality`, consulted by architecture code and by the ELF loader to decide details such as whether read mappings imply execute permission or whether address zero should be mapped.
 
@@ -28,7 +27,7 @@ The distinction between executable and interpreter matters because the kernel pr
 
 A fifth term is useful when discussing the loader: the **load bias**. For `ET_EXEC` images the bias is zero because every virtual address is fixed at link time. For `ET_DYN` images the bias is the difference between the linked address and the actual mapped address, and it is added to `e_entry`, `p_vaddr`, and the program-header address before they are published. `load_elf_binary()` computes it in the first `PT_LOAD` iteration and then adds it to `start_code`, `end_code`, `start_data`, `end_data`, and `elf_brk` at `fs/binfmt_elf.c:1245`. The interpreter has its own bias, returned by `load_elf_interp()` and published as `AT_BASE`. Keeping these two biases separate is essential: the program's bias positions its own segments, while the interpreter's bias tells the dynamic linker where it was loaded.
 
-### 9.1.2 Where this chapter fits
+### 9.1.1 Where this chapter fits
 
 This chapter owns the exec path, the `binfmt` registry, interpreter handling, and personality/ABI flags. It consumes the syscall entry convention described in [Chapter 6, System calls and entry](06-system-calls-and-entry.md) and the address-space vocabulary described in [Chapter 15, Process address space](15-process-address-space.md) without redefining either. It produces the canonical names `load_elf_binary()`, `elf_format`, `struct linux_binprm`, and the ELF segment-to-VMA mapping model that other chapters refer to when they need a stable anchor.
 
@@ -60,7 +59,7 @@ flowchart TD
     R --> S["User: entry point in new program"]
 ```
 
-### 9.1.3 Why the ordering is a security property
+### 9.1.2 Why the ordering is a security property
 
 The unusual ordering in the exec path is not cosmetic. Almost every dangerous failure mode in operating-system design has a corresponding ordering rule in this code, and reading the comments as a set reveals the threat model.
 

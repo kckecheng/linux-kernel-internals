@@ -4,13 +4,12 @@ This chapter follows a clock reading from a hardware counter into the kernel tim
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 11.1 Why time and timers exist
+## 11.1 Two hardware roles: clocksource and clockevent
 
 A kernel has to answer two questions that the hardware never answers for it. The first is *what time is it now?* The second is *when should this code run?* They sound like one question, but the kernel treats them as two separate subsystems because the hardware provides two separate capabilities. A counter that can be read cheaply answers the first question; a device that can interrupt at a programmed moment answers the second. On x86-64 the time-stamp counter (TSC) is the usual answer to both, but it is accessed through two different software layers, and those layers can select different hardware on different machines. Almost everything in this chapter exists to manage the gap between "a counter is ticking" and "the kernel has a stable, monotonic view of time and a reliable way to schedule a future event."
 
 The difficulty is not reading a register. It is that counters have finite width, run at frequencies that do not divide cleanly into nanoseconds, can be unstable when a processor changes frequency or migrates between sockets, and may stop in a deep idle state. Interrupts have their own problems: a device may not support one-shot programming, may be shared between processors, or may be powered down when the core it serves is asleep. The kernel's time subsystem is a set of policies for choosing among imperfect hardware, converting between counter cycles and nanoseconds, and preserving the illusion that time is continuous and timers are punctual.
 
-### 11.1.1 Two hardware roles: clocksource and clockevent
 
 The first abstraction is the **clocksource**: a monotonically increasing counter with a read method, a rating, and a documented maximum width. The kernel registers every clocksource it discovers into a list, picks the highest-rated one that is stable enough for the current mode, and exposes its reading through the timekeeper. On x86-64 the TSC is the normal clocksource, but a platform may also offer the ACPI power-management timer or a paravirtualized clock. The choice is made at boot and can be revisited when the watchdog detects instability or when the user overrides it with a boot parameter.
 
@@ -20,7 +19,7 @@ The second abstraction is the **clock event device**, represented by `struct clo
 
 Keeping the two roles distinct is essential. A clocksource is read, never programmed. A clockevent device is programmed, and its own counter is not used to compute wall time. Confusing them leads to the common mistake of assuming that the timer that woke a CPU is also the clock that measured how long it slept; in general it is not, and the tick code explicitly reads the clocksource again on exit from idle to find out how much time actually passed.
 
-### 11.1.2 The layers above the hardware
+### 11.1.1 The layers above the hardware
 
 Three layers sit above the two hardware abstractions, and this chapter follows all of them.
 
@@ -32,7 +31,7 @@ Three layers sit above the two hardware abstractions, and this chapter follows a
 
 The user-visible POSIX clocks and timers are a thin policy layer over these mechanisms. `CLOCK_REALTIME` and `CLOCK_MONOTONIC` map to hrtimer clock bases through `struct k_clock`; the classic timer wheel remains the workhorse for timeouts that can tolerate jiffy granularity. Time namespaces add a per-namespace offset to the monotonic and boottime clocks so containers can see a shifted clock without changing the host's timekeeper.
 
-### 11.1.3 Where this chapter fits
+### 11.1.2 Where this chapter fits
 
 This chapter consumes the interrupt-context description of [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md). The clockevent interrupt is delivered through the same IDT, local APIC, and generic irq path described there, and the low-resolution timer wheel is serviced by `TIMER_SOFTIRQ`, which is one of the softirqs described in that chapter. This chapter stops at the point where an interrupt has been delivered to a clock event handler; it does not re-derive vector allocation, irq domains, or softirq invocation.
 
@@ -40,7 +39,7 @@ It also links to [Chapter 06, System calls and entry](06-system-calls-and-entry.
 
 The chapter produces canonical names used elsewhere in the book. `struct clocksource`, `struct clock_event_device`, `struct hrtimer`, `struct timer_base`, `hrtimer_start()`, `mod_timer()`, `update_wall_time()`, and `ktime_get()` are the anchors that later chapters refer to. [Chapter 05, Scheduling](05-scheduling.md) uses the tick for scheduler accounting and bandwidth timers; [Chapter 12, Synchronization](12-synchronization.md) owns the memory-ordering and RCU rules that the lockless timekeeper read path relies on; [Chapter 19, Page cache and writeback](19-page-cache-and-writeback.md) owns the timing of writeback and block-I/O completion. Time namespaces are one member of the wider namespace family described in [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md); this chapter explains only the time-specific offsets. Tracing of timer events is owned by [Chapter 28, Tracing and observability](28-tracing-and-observability.md).
 
-### 11.1.4 The two selection paths at a glance
+### 11.1.3 The two selection paths at a glance
 
 The diagram below is the first required diagram. It shows the two independent selection processes that must both succeed before a timer can fire at nanosecond precision: a clocksource must be chosen to measure time, and a clockevent device must be chosen to interrupt. The high-resolution switch happens only after both are in place.
 
@@ -72,7 +71,7 @@ flowchart TD
 
 The important asymmetry is that clocksource selection is global while clockevent selection is per CPU. There is one `curr_clocksource` for the whole machine, but each CPU has its own `struct tick_device`. A machine can therefore run a single TSC clocksource while different CPUs use different clockevent devices, which is exactly what happens when some cores support TSC deadline and others fall back to the local APIC timer.
 
-### 11.1.5 Three ways of representing time
+### 11.1.4 Three ways of representing time
 
 The kernel uses three representations, and mixing them up is a common source of confusion.
 
