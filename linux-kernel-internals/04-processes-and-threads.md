@@ -4,7 +4,7 @@ This chapter follows the x86-64 kernel from the moment a process-creation reques
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 4.1 Why processes and threads deserve a chapter
+## 4.1 Tasks, address spaces, and the process abstraction
 
 Almost everything the kernel does is done on behalf of a task. Scheduling, system calls, signal delivery, memory faults, file descriptors, and namespace isolation all acquire their meaning from the object that owns them: a `struct task_struct`. The boot chapter established that a valid task — the statically allocated `init_task` — exists before the first C function runs. This chapter explains how every other task comes into being, how tasks are grouped into processes and thread groups, how they are named with PIDs, and how they disappear again. The vocabulary introduced here is reused by every later chapter that touches execution, which is why the names are worth fixing precisely and once.
 

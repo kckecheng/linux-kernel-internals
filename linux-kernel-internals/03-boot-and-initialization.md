@@ -4,7 +4,7 @@ This chapter follows the x86-64 kernel from the moment firmware hands control to
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 3.1 Why boot and initialization deserve a chapter
+## 3.1 From firmware state to a deterministic boot
 
 Boot is the one path in the kernel where the machine state is defined almost entirely by something outside the kernel. Before the first instruction of the kernel image executes, the processor is in a state chosen by firmware and a boot loader: memory controllers are trained, a physical memory map exists, a stack may or may not be available, paging may be off or on, and a block of parameters describing all of this sits at a physical address the loader has chosen. The kernel's first job is to make that arbitrary starting state deterministic: establish a stack, a descriptor table, and a page table it controls; find out how much memory exists and where; and then run a long, carefully ordered sequence of subsystem constructors until a scheduler, an interrupt subsystem, a filesystem root, and a first user process all exist.
 

@@ -4,7 +4,7 @@ This chapter describes the long-mode execution environment, address-translation 
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 2.1 Why hardware foundations come first
+## 2.1 Privilege rings and the hardware contract
 
 Kernel code is not written against an abstract machine. It is written against a specific contract that the processor advertises: which registers exist, how a linear address becomes a physical address, what happens when an instruction faults, and how control crosses from unprivileged to privileged execution. Chapter 1 established the vocabulary for the kernel's source tree and the configuration baseline. This chapter establishes the hardware vocabulary that the rest of the book assumes.
 

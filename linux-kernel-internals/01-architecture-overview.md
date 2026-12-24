@@ -4,7 +4,7 @@ This chapter fixes the vocabulary, the source-tree map, the configuration baseli
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 1.1 Why an architecture overview comes first
+## 1.1 What the kernel does and what this book assumes
 
 Before a book can explain how a scheduler picks a task, how a page fault is resolved, or how a network packet reaches a socket, it has to agree with the reader on what the kernel *is*, where its code lives, and which kernel is being described. This chapter does that groundwork. It is not a survey of features and it is not a history lesson. Its job is to establish a set of definitions that are precise enough to be used as references later: what we mean by "the kernel," what the Linux 6.18.x source tree contains, which version produced it, which build the configuration defaults describe, and which architecture we are willing to discuss.
 

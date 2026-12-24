@@ -2,7 +2,7 @@
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 31.1 Scope and how this chapter fits into the book
+## 31.1 Where development, build, and Rust fit in the kernel
 
 This is the last chapter of the book. Every earlier chapter has built a picture of how Linux 6.18.x implements a particular subsystem on x86_64: how the machine boots into long mode, how processes are created and scheduled, how memory is allocated and reclaimed, how storage and devices are driven, how isolation and observability are assembled, and how loadable code is managed. This chapter does not add a new kernel subsystem. Instead it turns the reader from a consumer of that picture into a potential contributor to it. It explains the machinery by which the source tree is configured and built, the conventions by which kernel code is written, and the process by which a change travels from a developer's tree into an official release. It then examines one specific area of the 6.18 tree that many readers will have heard about but few will have inspected directly: the in-tree Rust support.
 

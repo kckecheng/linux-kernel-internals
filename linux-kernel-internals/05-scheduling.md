@@ -4,7 +4,7 @@ This chapter follows an x86-64 task from the moment it becomes runnable to the m
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 5.1 Why the scheduler exists
+## 5.1 Sharing CPUs and the fair-scheduling problem
 
 A Linux system almost always has more runnable tasks than CPUs. The scheduler is the component that decides which task occupies each CPU at each instant, and it is the reason the word "process" in user space corresponds to something precise in the kernel: a schedulable `struct task_struct` created by the paths described in [Chapter 4, Processes and threads](04-processes-and-threads.md). Everything else in this chapter follows from three problems that decision has to solve.
 
