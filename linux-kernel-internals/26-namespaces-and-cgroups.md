@@ -6,7 +6,6 @@ Validated against: Linux 6.18.x (x86_64)
 
 ## 26.1 Two orthogonal primitives: namespaces and cgroups
 
-
 A process on a modern Linux system lives inside two independent sets of kernel machinery. The first set answers the question *what can this task see?* It determines which host name `uname()` returns, which process identifiers are visible, which network devices and routing tables exist, which mount tree is rooted at `/`, which IPC objects an identifier names, which clock offsets apply, which cgroup paths are reported, and which user and group IDs map to kernel credentials. That set is the namespace subsystem. The second set answers the question *how much of the machine can this task consume?* It attaches tasks to nodes in one or more trees and lets controllers on those trees distribute CPU time, I/O bandwidth, process counts, hugepages, RDMA resources, and — when compiled in — memory. That set is the cgroup subsystem.
 
 > **Concept owner (C8):** At the operating-system level, the kernel must be able to partition and account for resources so that one machine can present many isolated views to its tasks; namespaces provide the partition of what a task can see, and cgroups provide the accounting of how much it can consume. The 6.18 namespace and cgroup object models and their assembly into containers below implement this invariant.

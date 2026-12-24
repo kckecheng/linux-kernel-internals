@@ -6,7 +6,6 @@ Validated against: Linux 6.18.x (x86_64)
 
 ## 30.1 The problem loadable modules solve
 
-
 A monolithic kernel can be built with every driver and filesystem compiled in, but that forces a single binary to carry code that most machines never use. Loadable modules are the mechanism that keeps the kernel monolithic in execution while making it modular in distribution: code is compiled as an independent relocatable object, stored on disk, and turned into running kernel text only when the capability is needed. The same mechanism lets a vendor ship a driver without rebuilding the kernel, lets a distribution ship a single generic kernel image for many hardware configurations, and lets a system administrator replace a faulty driver without relinking anything.
 
 A loadable module is also a unit of ownership. A driver that registers a `struct device_driver` keeps a reference to its owning `struct module`, and that reference is what prevents the module from being unloaded while the driver is bound to a device. Every exported symbol a module consumes creates a similar dependency edge, and every kernel thread executing module code holds a reference. The unload path described in section 30.5 is therefore not a simple free operation: it is a proof that the module has no remaining users, expressed through reference counts and dependency lists. This is the reason the module object carries both an atomic reference count and a list of `struct module_use` edges, and why the driver model and the module loader are tightly coupled.

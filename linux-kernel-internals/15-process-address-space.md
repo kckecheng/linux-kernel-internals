@@ -6,7 +6,6 @@ Validated against: Linux 6.18.x (x86_64)
 
 ## 15.1 The hardware gives protection, not a memory model
 
-
 An x86-64 processor does not know what a process is. What it knows is that every linear address is translated through a hierarchy of page tables, that each translation carries permission bits, and that a missing or forbidden translation raises a page fault which transfers control to a kernel handler. That mechanism is enough to isolate two programs from one another, but it is far too low-level to serve as a programming model. A page table says that address `0x7f...` maps to a particular physical frame with particular bits; it does not say that the address belongs to a thread's stack, that the frame may be evicted and reloaded from a file, that two processes intentionally share the same read-only text, or that the mapping should grow when the heap runs out of room.
 
 > **Concept owner (C4):** At the operating-system level, each address space must carry an authoritative description of which virtual intervals are valid and what they mean, and hardware address translation is only a lazily repaired projection of that description, so a valid address need not yet have a present page-table entry. The 6.18 `mm_struct` and VMA description, page-table hierarchy, and demand-fault path below implement this invariant.

@@ -55,7 +55,7 @@
 
 ### Updated prose reference sites
 
-Ten `section X.1.N` prose references exist in the corpus and all ten were updated. (The design and plan quote an aggregate "11", but their per-chapter breakdown in the plan is 4 + 1 + 2 + 1 + 2 = 10, matching the corpus; there is no eleventh prose reference.) Line numbers are post-edit.
+Ten `section X.1.N` prose references exist in the corpus and all ten were updated. (The design and plan quote an aggregate "11", but their per-chapter breakdown in the plan is 4 + 1 + 2 + 1 + 2 = 10, matching the corpus; there is no eleventh prose reference.) The spec §3 parenthetical counts (`5+1+3+1+2`) sum to 12, so all three documents overcounted by one, arising from a false-positive `#### 6.3.1.1` substring match during the initial scan. Line numbers are post-edit.
 
 | # | File:line | Old → new | Context |
 |---|---|---|---|

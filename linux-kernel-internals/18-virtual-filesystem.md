@@ -6,7 +6,6 @@ Validated against: Linux 6.18.x (x86_64)
 
 ## 18.1 One set of objects for many storage models
 
-
 A UNIX-like system wants a single namespace in which a regular file, a directory, a device node, a pipe, and a network filesystem all have names. It also wants system calls such as `open()`, `stat()`, `read()`, `mmap()`, and `fcntl()` to behave consistently even though the backing implementation may be a disk filesystem, a synthetic kernel filesystem, a network client, or a special-purpose in-memory tree. The VFS is the layer that makes this possible. It defines a small set of in-memory object types and operation tables, and it requires each filesystem to adapt its own representation to those types.
 
 > **Concept owner (C7):** At the operating-system level, the file abstraction turns devices and other backing stores into named byte streams addressed through one namespace and a consistent set of operations, while caching and writeback reconcile the speed of memory with the durability of persistent storage. The 6.18 VFS object graph, caches, pathname walker, mount API, and locking layer below implement the naming and object-model half of this invariant; its writeback half is covered in the page-cache and writeback chapter.

@@ -18,7 +18,6 @@ Second, *lifetime*. An object may be removed while a thread is using it. The ker
 
 Third, *blocking*. A full pipe, a semaphore operation that would take a count negative, an empty message queue, and a POSIX queue at its capacity all require a sleeper and a waker. The code consistently tries to do the work on the producer or consumer that can make progress, prepare wakeups while holding the object lock, and deliver the actual wakeups after dropping locks. Understanding that split explains why several functions below end in a queue-scanning helper rather than a direct `wake_up()` call. It also explains why a woken task is often forbidden from touching the object again: the object may already have been removed and freed by the time the task runs.
 
-
 The diagram below places the mechanisms by the abstraction they expose. It is a map of *what* crosses the process boundary, not of implementation layers; the implementation layers are named in the sections that follow.
 
 ```mermaid
