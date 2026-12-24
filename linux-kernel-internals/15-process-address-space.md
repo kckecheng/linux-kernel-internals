@@ -4,9 +4,8 @@ This chapter gives a code-level account of the x86-64 process address space in L
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 15.1 Why the address-space abstraction exists
+## 15.1 The hardware gives protection, not a memory model
 
-### 15.1.1 The hardware gives protection, not a memory model
 
 An x86-64 processor does not know what a process is. What it knows is that every linear address is translated through a hierarchy of page tables, that each translation carries permission bits, and that a missing or forbidden translation raises a page fault which transfers control to a kernel handler. That mechanism is enough to isolate two programs from one another, but it is far too low-level to serve as a programming model. A page table says that address `0x7f...` maps to a particular physical frame with particular bits; it does not say that the address belongs to a thread's stack, that the frame may be evicted and reloaded from a file, that two processes intentionally share the same read-only text, or that the mapping should grow when the heap runs out of room.
 
@@ -16,7 +15,7 @@ The kernel's address-space abstraction supplies that missing meaning. It is a so
 
 This separation is the single most important idea in the chapter. It explains why `mmap()` can return instantly without allocating any memory, why a fork can be cheap, why a write to a copy-on-write page can transparently allocate a new frame, and why a page can later be removed from the tables while the VMA remains. The VMA says *what is allowed*; the page table says *what is currently resident*. Everything in the following sections is an elaboration of that contract.
 
-### 15.1.2 The jobs the abstraction performs
+### 15.1.1 The jobs the abstraction performs
 
 The virtual memory model exists because several distinct jobs need a common place to live.
 
@@ -32,13 +31,13 @@ The virtual memory model exists because several distinct jobs need a common plac
 
 - **Lifetime management.** An address space outlives individual faults and is shared by threads. Reference counts on `struct mm_struct` order destruction against concurrent users. VMA objects themselves are allocated from slab caches, linking this chapter to [Chapter 14, Slab and object allocators](14-slab-and-object-allocators.md).
 
-### 15.1.3 Two views that must agree
+### 15.1.2 Two views that must agree
 
 A useful way to read the source is to keep a table with two columns. On the left is metadata: the maple tree, the VMA flags, the file and offset recorded in a VMA. On the right is the hardware-visible state: the page-table entries and the TLB. A fault is a transaction that consults the left column and repairs the right one. An `mprotect()` or `munmap()` changes the left column and then invalidates the right one through the MMU-notifier machinery. Reclaim changes the right column, possibly recording a swap entry in it, while leaving the left column intact; that is the handoff to [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md).
 
 Because the two views can be out of step, the kernel is careful about which lock guarantees which observation. The VMA tree describes stable intervals; page-table entries can change under page-table locks; and a per-VMA read lock can stabilize a single VMA without excluding faults on its neighbours. The documentation in `Documentation/mm/process_addrs.rst` states the locking rules in detail, and section 15.5 summarizes the parts a reader of this chapter needs.
 
-### 15.1.4 The x86-64 shape of an address space
+### 15.1.3 The x86-64 shape of an address space
 
 On x86-64, user addresses occupy the low canonical half of the linear address space and kernel addresses occupy the high half. The boundary is recorded per address space in the `task_size` field of `struct mm_struct`; the `mmap_base` field records where downward-growing automatic mappings start. A typical process therefore presents the familiar shape shown below: a low text and data region, a heap that grows upward, a large gap filled with file mappings and anonymous mappings placed by `mmap()`, and a stack near the user/kernel boundary that grows downward. The kernel half is shared by every address space and is not described by the process's VMA tree.
 
@@ -64,7 +63,7 @@ The page tables that translate these addresses are either four levels deep or fi
 
 > **Then and now:** In the 2.6-era text from which this book descends, a process address space was introduced as a list of VMAs balanced in a red-black tree, with a single `mmap_sem` serializer, and the x86 walk was described in terms of a three-level hierarchy with PAE as a special case for i386. In 6.18 the VMA container is a maple tree (`mm_mt` in `struct mm_struct`), lookup and gap finding go through `find_vma()` and a `struct vma_iterator`, the serializer is the `mmap_lock` read/write semaphore with per-VMA read locks layered beneath it, and the x86-64 hierarchy is four or five levels selected by the LA57 CPU feature at runtime. The abstraction — a metadata interval tree over a lazily populated translation table — is unchanged; the data structures that implement it are not.
 
-### 15.1.5 A worked example: the first write to a heap address
+### 15.1.4 A worked example: the first write to a heap address
 
 The two-view model becomes concrete if we follow one ordinary event: a program writes to a heap address that it obtained from `malloc()` and has never touched before. Nothing about the address is illegal, and the heap VMA already exists, but the hardware has no translation for the page. The store therefore faults. The architecture entry saves state and calls `do_user_addr_fault()` at `arch/x86/mm/fault.c:1209`, which classifies the fault as a user-space access and reaches `handle_mm_fault()` with a `struct vm_area_struct`, the faulting address, and flags that include `FAULT_FLAG_WRITE`.
 
@@ -74,7 +73,7 @@ Once the gate passes, the kernel consults the *realization*. It walks `mm->pgd` 
 
 Three observations follow. First, the expensive work happened on the first touch, not at mapping time; this is the essence of laziness. Second, the VMA was never modified by the fault — it authorized the operation but did not record the page. Third, the folio that was allocated belongs to the physical-memory layer, while the decision to allocate it belongs to this layer. That division of responsibility is repeated everywhere in the memory-management code and is the reason the two chapters must be read together.
 
-### 15.1.6 What the abstraction deliberately does not do
+### 15.1.5 What the abstraction deliberately does not do
 
 It is just as important to name the boundaries of the model. The VMA tree does not track individual resident pages; that is the page table's job, and reverse mapping exists separately so that a folio can find all the PTEs that reference it. The VMA tree does not decide which folio to evict under pressure; that is the reclaim policy of [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md). It does not implement filesystem read-ahead or writeback; those are [Chapter 19, Page cache and writeback](19-page-cache-and-writeback.md). It does not choose NUMA placement; that is [Chapter 17, NUMA and memory policy](17-numa-and-memory-policy.md). And it does not describe kernel virtual address space, which is shared by all address spaces and managed through vmalloc and the direct map rather than through a process's VMA tree.
 
@@ -339,7 +338,7 @@ The direction of dependency is also worth noting. The address-space layer is a c
 
 **Locking discipline.** A read of VMA metadata requires either an `mmap_lock` read lock or a stable per-VMA read lock obtained through `lock_vma_under_rcu()`. A write to VMA metadata requires the `mmap_lock` write lock. Page-table entries have their own `ptl`, and the `struct vm_fault` fields `pte` and `ptl` are valid only while that lock is held. `FAULT_FLAG_VMA_LOCK` records which top-level lock a fault is carrying, and `VM_FAULT_RETRY` records that it was dropped. These are the rules a reader must apply before assuming that a field observed in one path is stable in another.
 
-**Scope discipline.** The discussion is x86-64 only. Four- and five-level walks are both x86-64 behavior, selected at runtime by `pgtable_l5_enabled()`; no other architecture's paging model is described except in the explicitly labelled historical note in section 15.1.4. The document states 6.18 behavior as fact and does not speculate about later kernels.
+**Scope discipline.** The discussion is x86-64 only. Four- and five-level walks are both x86-64 behavior, selected at runtime by `pgtable_l5_enabled()`; no other architecture's paging model is described except in the explicitly labelled historical note in section 15.1.3. The document states 6.18 behavior as fact and does not speculate about later kernels.
 
 **Interaction with tracing.** Faults and VMA operations are observable through the kernel's tracing infrastructure, but the events, probes, and tooling are owned by [Chapter 28, Tracing and observability](28-tracing-and-observability.md).
 

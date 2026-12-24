@@ -4,9 +4,8 @@ This chapter follows a kernel allocation request from a `kmalloc()` or `kmem_cac
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 14.1 Why object allocators exist
+## 14.1 The gap between page frames and kernel objects
 
-### 14.1.1 The gap between page frames and kernel objects
 
 The physical-memory layer described in [Chapter 13, Physical memory management](13-physical-memory.md) hands out whole page frames, in power-of-two groups, through the buddy allocator. That interface is deliberately coarse. A page is the right unit for a page-table entry or a folio, but almost every other kernel data structure is smaller than a page: a `struct inode`, a `struct sk_buff`, a file descriptor table entry, a directory cache entry, a task credential. If every such object consumed a page of its own, the kernel would waste most of its RAM and would also thrash the cache, because unrelated objects of different lifetimes and different types would share the same physical lines.
 
@@ -20,7 +19,7 @@ The word "cache" is used in two senses in kernel source, and it is worth separat
 
 Object lifetime also matters. A slab page is allocated once, subdivided into many objects, and can only be returned to the page allocator when every one of its objects has been freed and its `frozen` bit has been cleared. This is why short-lived and long-lived objects are kept in separate caches where possible: mixing them pins whole slabs in memory and prevents the page allocator from reclaiming the frames. It is also why the slab layer exposes shrinkers: a filesystem that has a cache of directory entries can be asked to free idle objects so that the underlying pages become available to other users. That interaction with reclaim is owned by [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md).
 
-### 14.1.2 Four allocators for four request shapes
+### 14.1.1 Four allocators for four request shapes
 
 No single allocator can serve every request well, so the kernel exposes several, each with a distinct contract.
 
@@ -35,7 +34,7 @@ A concrete comparison makes the distinction clearer. Suppose a subsystem needs a
 
 There are also convenience entry points that share the `kmalloc` path. `kzalloc()` adds `__GFP_ZERO`, `kcalloc()` multiplies two counts with overflow checking, `krealloc()` resizes an existing allocation, and `kmalloc_node()` adds a NUMA node preference. All of them eventually reach the same size-class logic; none of them is a separate allocator. A zero-size `kmalloc()` returns `ZERO_SIZE_PTR` rather than NULL so that a subsequent `kfree()` can recognise the special value, and `ksize()` reports zero for it.
 
-### 14.1.3 The design pressures
+### 14.1.2 The design pressures
 
 Three pressures shape every structure in this chapter.
 
@@ -45,7 +44,7 @@ The second is **fragmentation and locality**. Round sizes to a small set of clas
 
 The third is **failure semantics**. An allocation that may sleep is different from one that may not, and an allocation that must succeed is different from one that may fail. The GFP flags carried through every path encode these constraints. mempool exists because some I/O paths cannot afford to fail merely because the page allocator is temporarily unable to make progress; vmalloc exists because physically contiguous memory of a given size is much harder to find than the same amount of virtual address space. The allocator code is careful not to invent its own flag policy: `slab_pre_alloc_hook()` masks flags with `gfp_allowed_mask`, `allocate_slab()` strips flags that are meaningless to the page allocator, and `mempool_alloc_noprof()` deliberately adds `__GFP_NOMEMALLOC` so that a reserve-backed request never drains the emergency pools that the page allocator keeps for its own atomic users.
 
-### 14.1.4 Allocator selection at a glance
+### 14.1.3 Allocator selection at a glance
 
 The following flowchart shows how a request is routed. It is a routing diagram, not a call graph: the decision is made by the caller's API choice and by the size check inside `kmalloc_noprof()`, not by a single dispatcher function.
 
@@ -74,7 +73,7 @@ flowchart TD
 
 The important reading of this diagram is that the branches are mutually exclusive at the API level. There is no function that examines a request and decides "this should be a vmalloc". The caller knows what it needs: a per-CPU counter, a virtually contiguous buffer, a guaranteed I/O reserve, or an ordinary object. What the kernel does provide is a size check inside the `kmalloc` family, because there the same API can serve both a small object and a multi-page allocation; that is the only genuine dispatch decision in the picture.
 
-### 14.1.5 Observing the allocator
+### 14.1.4 Observing the allocator
 
 Every cache has a name, and the kernel exports aggregate statistics through `/proc/slabinfo`. A cache created with `kmem_cache_create()` supplies its own name; the kmalloc caches get names such as `kmalloc-8`, `kmalloc-64`, and `kmalloc-8k` from `kmalloc_info[]`. The `slabinfo` utility reads those statistics and can sort caches by activity, which is the usual first step when a machine appears to be leaking kernel memory. In builds that enable SLUB statistics, `struct kmem_cache_cpu` additionally maintains a `stat[]` array indexed by `enum stat_item`, with counters such as `ALLOC_FASTPATH`, `ALLOC_SLOWPATH`, `SHEAF_REFILL`, `BARN_GET`, and `BARN_PUT`. Those counters are deliberately incremented with a raw per-CPU increment rather than an interrupt-disabled one: the value is diagnostic and may be slightly inaccurate under preemption, which is an acceptable trade-off on a non-production path.
 

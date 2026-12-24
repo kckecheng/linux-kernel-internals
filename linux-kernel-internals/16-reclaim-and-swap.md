@@ -4,9 +4,8 @@ This chapter gives a code-level account of memory reclaim and swap in Linux 6.18
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 16.1 Why reclaim exists
+## 16.1 Reservation is not residence
 
-### 16.1.1 Reservation is not residence
 
 A virtual address space can be far larger than the physical memory behind it. [Chapter 15, Process address space](15-process-address-space.md) explained the contract: a `struct vm_area_struct` says which intervals a process may use, while page tables say which frames are currently resident. That contract is deliberately incomplete. A `mmap()` creates VMA metadata without allocating frames, a fault allocates a frame on first touch, and the frame remains resident until something explicitly takes it away. Reclaim is that "something". It is the subsystem that turns a temporary surplus of resident pages back into free memory so that future allocations can succeed.
 
@@ -16,7 +15,7 @@ The need is not merely a consequence of overcommit. Even a workload whose total 
 
 The unit of work is the folio, not the base page. A folio may cover one or many base pages, and every count in the reclaim paths is a page count obtained with `folio_nr_pages()`. This matters for accuracy: a scan target of 32 pages may be satisfied by a single large folio, and the isolation code deliberately accounts all pages in a folio rather than just one. Readers coming from older material that speaks only of "pages" should silently translate those statements into "folios and their page counts" when reading 6.18 source.
 
-### 16.1.2 The three outcomes of pressure
+### 16.1.1 The three outcomes of pressure
 
 When a folio is examined under pressure, there are three broad outcomes, and they are often confused.
 
@@ -26,25 +25,25 @@ Second, the folio can be **migrated**. Migration is not reclamation: the folio s
 
 Third, the folio can be **kept**. A referenced folio on the active list may be rotated rather than evicted; an `mlock`ed folio is unevictable; a folio under writeback may be skipped this round; a folio in a protected cgroup may be passed over. Keeping is an active decision in the code, not a failure to look. The scan loop counts these outcomes in `struct reclaim_stat` and feeds them back into cost accounting so that the next scan is better targeted.
 
-### 16.1.3 Why there is more than one list
+### 16.1.2 Why there is more than one list
 
 If all resident folios were on one queue, the kernel would have no way to distinguish "used once by a streaming reader" from "used continuously by the working set". The traditional design therefore maintains five lists per `struct lruvec`: inactive anonymous, active anonymous, inactive file, active file, and unevictable. The two-tier split is a filter. A folio is first placed on an inactive list; if it is referenced again before being scanned, it is promoted to the active list; if the active list later fails to see a reference, it is demoted back to inactive. Reclaim takes from the inactive tail, so a folio must survive one full scan pass without a reference before it is normally evicted. That single extra chance is what protects against one-off accesses.
 
 The lists are per-memcg and per-node in general, which is why the array lives in `struct lruvec` rather than in `struct zone` alone. In the reference build memory cgroups are not enabled — `CONFIG_MEMCG` is NOT SET in `x86_64_defconfig` — so the practical object is the node's lruvec, but the source is written for the general case. Cross-refer to [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md) for the controller itself; this chapter only follows the reclaim paths that consume it.
 
-### 16.1.4 Why swap is part of reclaim
+### 16.1.3 Why swap is part of reclaim
 
 Anonymous memory has no backing file. Overcommit would be meaningless if an anonymous page could never be removed, and a large fraction of a typical process's resident set is anonymous. Swap gives those folios a backing store: a swap entry is written into the page-table leaf in place of a present PTE, and the folio's contents go to a swap device or swap file. A later fault sees the swap entry and reconstructs the folio. Both directions are part of this chapter: reclaim creates the entries, while the fault path consumes them.
 
 `CONFIG_SWAP` is enabled in the reference build: it is `default y` at `mm/Kconfig:12-15`, depends on `MMU && BLOCK && !ARCH_NO_SWAP`, and is absent from `arch/x86/configs/x86_64_defconfig` only because the Kconfig default supplies it. When swap is compiled out, `mm/swap.h` provides inline stubs for the readahead entry points, and reclaim never chooses anonymous folios for swap-out. The important consequence for a reader is that the presence of `swap_cluster_readahead()` in the tree does not by itself mean a swap-enabled kernel; here it does, because `CONFIG_SWAP` is enabled.
 
-### 16.1.5 What reclaim is not
+### 16.1.4 What reclaim is not
 
 Reclaim is not a garbage collector. It does not know which objects a program "needs"; it knows only recent access, dirtiness, mapping state, and policy inputs such as swappiness. It is not a placement policy: NUMA balancing and cpuset constraints are owned elsewhere. It is not a writeback policy: flusher threads decide when dirty data is written in the ordinary course, and reclaim only nudges and waits. It is not a safety net for arbitrary allocation failure; the OOM killer is the last resort when reclaim and compaction cannot make progress.
 
 > **Then and now:** The original 2.6-era text from which this book descends described the page frame reclaim algorithm as a mostly periodic, priority-driven scan of the zone's inactive and active lists, with a central `try_to_free_pages()` loop and relatively simple heuristics for anonymous versus file pages. In Linux 6.18 the vocabulary and the machinery have both moved on: the unit is the folio, the lists belong to `struct lruvec` in `include/linux/mmzone.h:669`, the scan is shaped by `struct scan_control` in `mm/vmscan.c:75`, the node-level entry point is `shrink_node()` at `mm/vmscan.c:6073`, and reclaim is integrated with writeback throttling, workingset refault detection, memory tiers, compaction, and per-cgroup protection. The old insight — that a second chance is cheaper than a page fault — survives; the implementation has become a policy engine with several explicit handoffs instead of one loop.
 
-### 16.1.6 A worked example: a streaming reader
+### 16.1.5 A worked example: a streaming reader
 
 Suppose a process reads a large file sequentially through a mapping, touching each folio once. The faults populate the file-backed inactive list; `folio_mark_accessed()` may promote a folio that is touched again, but a strict streaming pattern produces no second touch. The file cache grows until an allocation crosses a watermark. kswapd wakes, `balance_pgdat()` finds the affected zone, and `shrink_node()` eventually calls `shrink_lruvec()` on the node's lruvec.
 
@@ -54,7 +53,7 @@ Now change the example. The workload is a JVM with a large heap of anonymous pag
 
 A third variation shows why the active list matters. If the same file folios were touched repeatedly with short gaps, the active list would hold them. `shrink_active_list()` calls `folio_referenced()` and, for referenced file-backed `VM_EXEC` folios, rotates them back to active. Only after they fail to show a reference in an active scan do they move to inactive, where they receive another chance before eviction. The two passes are deliberately separated in time, so a burst of activity does not immediately expose the working set to the eviction path.
 
-### 16.1.7 The shape of the rest of this chapter
+### 16.1.6 The shape of the rest of this chapter
 
 The next section names the structures and fields that the code manipulates. The third section follows control flow from a failing allocation through wakeup, scanning, shrink, compaction, and swap-in. The fourth section states the ownership boundaries to sibling chapters. The remaining sections collect the notes, the configuration table, and the official documentation a reader should consult. Throughout, paths are kernel-relative and line numbers identify the definition or dispatch site used during validation, not a promise that the number is stable across releases. Where a line number is omitted, the surrounding function name is the stable anchor for a reader navigating the tree.
 
@@ -395,13 +394,13 @@ Finally, the handoffs are a check against a common misreading of the source. Whe
 
 **Source fidelity.** Every struct name, function name, and kernel-relative path in this chapter was checked against the Linux 6.18 source tree. Line numbers identify the definition or dispatch site used during that check. Where a name appears in a comment but is not a live definition — as with the older "page"-centred language in surrounding comments — the chapter follows the live code instead. This is why the text consistently says folio where the original 2.6-derived prose would have said page.
 
-**Scope discipline.** This is an x86-64 account. Other architectures appear only inside the explicitly labelled historical note in section 16.1.5, and 6.18 behavior is stated as fact elsewhere.
+**Scope discipline.** This is an x86-64 account. Other architectures appear only inside the explicitly labelled historical note in section 16.1.4, and 6.18 behavior is stated as fact elsewhere.
 
 **Locking discipline.** Most list manipulation in this chapter happens under `lruvec->lru_lock`, usually with interrupts disabled through `spin_lock_irq()`. Isolation transfers ownership of a folio from the LRU to a private list by clearing the LRU bit under that lock; folios returning through `move_folios_to_lru()` take the same lock again. The per-folio work in `shrink_folio_list()` happens *outside* the LRU lock, which is why the code can sleep on writeback or swap allocation there. A reader should not assume that a folio observed in a private list is stable merely because isolation succeeded: folio locks, page-table locks, and the swap-cache lock each protect a different part of the transaction.
 
 **Observability.** The scan paths count events with `PGSCAN_*`, `PGSTEAL_*`, `PGREFILL`, and `SWAP_RA`, and the compaction path emits `trace_mm_compaction_suitable()`. These are the local hooks a reader can use to confirm that the code path described here is the one that ran. The tracing infrastructure itself is [Chapter 28, Tracing and observability](28-tracing-and-observability.md); this chapter names the events but does not explain how tracepoints are implemented.
 
-**Why the notes are separated from the control flow.** Later-kernel claims are kept inside the `> **Since 6.18:**` paragraph below, and historical contrasts are kept inside the `> **Then and now:**` paragraph in section 16.1.5. This is not a stylistic quirk. A book whose authority is a specific kernel version must never let a later feature leak into a description of a current function, because the reader may go looking for a branch that does not exist in the tree being described.
+**Why the notes are separated from the control flow.** Later-kernel claims are kept inside the `> **Since 6.18:**` paragraph below, and historical contrasts are kept inside the `> **Then and now:**` paragraph in section 16.1.4. This is not a stylistic quirk. A book whose authority is a specific kernel version must never let a later feature leak into a description of a current function, because the reader may go looking for a branch that does not exist in the tree being described.
 
 > **Since 6.18:** Later kernels after this reference point have continued to separate proactive reclaim policy from the fixed priority loop, with DAMON-based schemes gaining more expressive targeting and quota controls, and with the multi-generation LRU path receiving further aging and cost-model refinements. Those developments are not part of Linux 6.18: `CONFIG_DAMON` is NOT SET in this build, and MGLRU requires `CONFIG_LRU_GEN`, which is NOT SET here, so none of the later behavior should be read back into the functions and fields listed above. The durable idea is the separation itself — monitoring and policy on one side, folio-level shrinking on the other — which is already visible in the 6.18 source even when the optional code is compiled out.
 

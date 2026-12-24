@@ -4,9 +4,8 @@ This chapter follows a physical page frame from the moment firmware hands its ad
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 13.1 Why physical memory management exists
+## 13.1 The gap between address space and addressable RAM
 
-### 13.1.1 The gap between address space and addressable RAM
 
 The virtual-memory machinery described in [Chapter 2, x86-64 hardware foundations](02-x86-64-hardware-foundations.md) gives every task the illusion of a private, contiguous address space. That illusion has to be backed by something real: a finite set of physical page frames, each identified by a page frame number (PFN), each of which can be assigned to at most one owner at a time. The physical memory management subsystem is the part of the kernel that owns that finite set. It decides which frames exist, which are usable, which are reserved, which are free, and which order of which free list a particular frame currently sits on.
 
@@ -16,7 +15,7 @@ Three properties of real hardware make this harder than a simple bitmap would su
 
 The subsystem therefore has two broad jobs that pull in different directions. It must allocate quickly, because the page allocator sits on the hot path of nearly every kernel operation, and it must allocate wisely, because a poor placement decision today creates fragmentation that forces expensive compaction or reclaim tomorrow. Most of the structures described in this chapter exist to reconcile those two goals: per-CPU caches for speed, migration types and pageblocks for placement discipline, watermarks for safety, and compaction for repair.
 
-### 13.1.2 What the subsystem must provide
+### 13.1.1 What the subsystem must provide
 
 Concretely, the physical memory layer is responsible for the following services.
 
@@ -29,7 +28,7 @@ Concretely, the physical memory layer is responsible for the following services.
 - **Repair of fragmentation.** Compaction, in section 13.8, moves pages so that free space is coalesced into higher-order blocks.
 - **Runtime capacity changes.** Memory hotplug, in section 13.9, allows physical memory to be added to and removed from a running system.
 
-### 13.1.3 The layering
+### 13.1.2 The layering
 
 The layers form a funnel. memblock operates before the page allocator is initialised and is then retired. The buddy allocator is the authoritative owner of all managed pages. In front of the buddy allocator sits a per-CPU pageset (PCP) cache that satisfies the common order-0 request without taking a zone lock. Above the buddy allocator sit the slab caches described in [Chapter 14, Slab and object allocators](14-slab-and-object-allocators.md) and the folio-based users in [Chapter 15, Process address space](15-process-address-space.md) and [Chapter 19, Page cache and writeback](19-page-cache-and-writeback.md).
 

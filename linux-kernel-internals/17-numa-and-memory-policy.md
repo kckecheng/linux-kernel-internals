@@ -4,9 +4,8 @@ This chapter gives a source-verified, code-level account of Non-Uniform Memory A
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 17.1 Why NUMA exists
+## 17.1 The hardware fact that software cannot hide
 
-### 17.1.1 The hardware fact that software cannot hide
 
 A cache-coherent NUMA machine presents one address space, but it does not present one cost curve. A CPU can usually read every physical address, yet a load that stays within the memory controller attached to its own socket or die is typically faster and consumes less interconnect bandwidth than a load that crosses a link to another node. The kernel therefore cannot treat physical memory as a single uniform pool without leaving performance on the table. The source tree names the abstraction in `Documentation/mm/numa.rst`: hardware cells become software nodes, each node may contain CPUs, memory, or both, and the distance between nodes is represented by a matrix. In 6.18, node identity is an integer used by `struct pglist_data`, by zonelists, by scheduler statistics, by memory policy, and by memory-tier bookkeeping.
 
@@ -14,7 +13,7 @@ The problem is not merely latency. Contemporary x86-64 systems can attach severa
 
 This chapter builds on the node and zone foundations from [Chapter 13, Physical memory management](13-physical-memory.md). It does not re-derive the buddy allocator or the zone watermark rules. Instead it asks where the node numbers come from, how a task or VMA picks a node, how the kernel notices that a task and its pages have drifted apart, and how reclaim hands cold pages to a lower tier. Those are placement and classification questions; the mechanics of shrinking an LRU and swapping an anonymous folio remain in [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md).
 
-### 17.1.2 Why enumeration is a two-sided problem
+### 17.1.1 Why enumeration is a two-sided problem
 
 On x86-64, CPU topology and memory topology are discovered from different descriptions and then joined. CPUID describes the APIC-ID bit fields that encode thread, core, module, tile, die, die-group, and package levels. ACPI MADT describes processors with APIC IDs and ACPI IDs. ACPI SRAT describes proximity domains, maps processor APIC IDs to those domains, and attaches physical address ranges to them. ACPI SLIT supplies the distance matrix. The kernel must reconcile these views because a CPUID package or die is not a Linux NUMA node. A package may contain several dies with different memory latencies; a memory-only node may have no CPUs at all; a CPU in a memoryless domain may be assigned to the nearest node that has memory. The kernel's canonical names are therefore node IDs, not package IDs and not die IDs.
 
@@ -24,7 +23,7 @@ The memory side begins in `arch/x86/mm/numa.c`. `x86_numa_init()` at `arch/x86/m
 
 Why not simply trust firmware? The code shows why. SRAT entries may be disabled, malformed, or ordered differently from MADT. `acpi_numa_x2apic_affinity_init()` at `arch/x86/mm/srat.c:27` and `acpi_numa_processor_affinity_init()` at `arch/x86/mm/srat.c:64` validate entry lengths and flags, reject APIC IDs outside `MAX_LOCAL_APIC`, map the proximity domain with `acpi_map_pxm_to_node()`, and record the APIC-ID-to-node relation with `set_apicid_to_node()`. `acpi_parse_memory_affinity()` at `drivers/acpi/numa/srat.c:358` validates each memory affinity entry, calls `numa_add_memblk()`, and marks the node parsed. `acpi_parse_slit()` at `drivers/acpi/numa/srat.c:326` feeds the distance matrix into `numa_set_distance()`. If no memory affinity block survives, `acpi_numa_init()` at `drivers/acpi/numa/srat.c:603` returns `-ENOENT`, and `x86_numa_init()` falls through to another method or to the fake node.
 
-### 17.1.3 Why automatic balancing exists
+### 17.1.2 Why automatic balancing exists
 
 Local allocation is a good first guess, but it is only a guess. A task may be migrated by the scheduler; a file may be shared by tasks on several nodes; a workload may expand beyond the memory attached to its CPU; a formerly hot page may become cold. Without feedback, the allocator keeps placing new pages according to the current CPU and old pages stay where they were first faulted in. Automatic NUMA balancing addresses that drift with observation. It periodically marks a task's present PTEs as PROT_NONE NUMA hints, lets ordinary accesses trap, records where the fault occurred, and uses the resulting statistics to move tasks toward memory and, selectively, to move folios toward tasks.
 
@@ -32,7 +31,7 @@ The concept is visible in the interface header `include/linux/sched/numa_balanci
 
 The reference build does not enable this machinery. `CONFIG_NUMA_BALANCING` is NOT SET: it is a defaultless `bool` at `init/Kconfig:974-984`, absent from `arch/x86/configs/x86_64_defconfig`, and x86's selection of `ARCH_SUPPORTS_NUMA_BALANCING` at `arch/x86/Kconfig:127` only satisfies a dependency. Consequently the code is source-visible but compiled out in the reference build, and `CONFIG_NUMA_BALANCING_DEFAULT_ENABLED` is not effective because its parent is absent. This is exactly the kind of distinction this chapter keeps explicit: a function may be central to the design and still be absent from the kernel binary being described.
 
-### 17.1.4 Why explicit memory policy exists
+### 17.1.3 Why explicit memory policy exists
 
 Automatic balancing is heuristic. Some applications know better. A database may want its buffer pool spread evenly across four nodes; a real-time pipeline may want a working set bound to the node nearest its device; a memory-tier deployment may want hot data on a fast tier and cold data on a slow tier without waiting for reclaim. `mempolicy` exposes that knowledge to user space. It is not a replacement for cpusets: cpusets define the nodes a task may use, while memory policy chooses among the allowed nodes. The cgroup implementation itself belongs to [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md).
 
@@ -40,7 +39,7 @@ The kernel comment at `mm/mempolicy.c:8-64` lists the six user-visible policies:
 
 `mempolicy` is not a standalone config option. There is no `CONFIG_MEMPOLICY` symbol. `mm/Makefile:86` compiles `mempolicy.o` under `CONFIG_NUMA`, and `CONFIG_NUMA` is `=y` in the reference build. The syscall layer is therefore present, but it depends on the NUMA node model described in chapter 13.
 
-### 17.1.5 Why memory tiers are separate from distance
+### 17.1.4 Why memory tiers are separate from distance
 
 SLIT distances answer "how far?" but not "how fast is this memory?" A DRAM node and a persistent-memory node may be adjacent in the distance matrix, yet their latency and bandwidth differ by an order of magnitude. Memory tiers add a second ordering. `struct memory_tier` at `mm/memory-tiers.c:13` groups memory types by abstract distance ranges; the constants in `include/linux/memory-tiers.h:13-21` use a 128-unit chunk and set default DRAM at 576. Smaller numbers mean faster tiers. The tier object owns a `lower_tier_mask`, which is the set of all nodes in strictly lower tiers, and the demotion machinery turns that ordering into preferred and fallback targets.
 
@@ -48,7 +47,7 @@ This separation matters in the reference build. `CONFIG_ACPI_HMAT` is NOT SET, s
 
 > **Then and now:** Early 2.6-era Linux material described NUMA largely as a collection of nodes, zones, and zonelists, with placement controlled by a small set of syscalls and by local allocation. The essential idea remains, but Linux 6.18 separates the concerns far more sharply. CPU topology is parsed from layered CPUID leaves into `TOPO_SMT_DOMAIN` through `TOPO_PKG_DOMAIN`; memory topology is parsed from ACPI SRAT/SLIT into node IDs and a distance matrix; `mempolicy` supports seven modes including weighted interleave and preferred-many; automatic NUMA balancing adds a scheduler-driven hint-fault feedback loop; and memory tiers add an abstract-distance hierarchy consumed by reclaim. The old local-versus-remote model has become a placement framework with several independently configurable subsystems.
 
-### 17.1.6 A worked placement story
+### 17.1.5 A worked placement story
 
 Consider a two-node x86-64 system. Firmware reports CPUs 0-31 in proximity domain 0 and CPUs 32-63 in proximity domain 1, with memory ranges assigned to each domain. SRAT gives the CPU-to-node map; SLIT says local distance is 10 and remote distance is 21. At boot, `topology_register_apic()` records APIC IDs in domain bitmaps, `x86_numa_init()` creates two `pg_data_t` objects, and `init_cpu_to_node()` assigns each CPU its node. Chapter 13's zonelist construction then makes each node's `ZONE_NORMAL` the first choice for local allocations.
 
@@ -56,7 +55,7 @@ A process starts on CPU 5 and faults anonymous pages. With the default task poli
 
 This example is the mental model for the rest of the chapter. Enumeration supplies names; policy selects among them; balancing observes mismatches; tiers classify the destinations; reclaim performs much of the physical movement.
 
-### 17.1.7 Failure modes that shape the design
+### 17.1.6 Failure modes that shape the design
 
 The topology code is full of defensive branches because firmware is not always a trustworthy description of the machine. Understanding those branches is part of understanding why the kernel chooses canonical node IDs rather than firmware identifiers directly. SRAT processor affinity entries can be absent, disabled, or malformed. `acpi_numa_x2apic_affinity_init()` at `arch/x86/mm/srat.c:27` silently skips entries whose `ACPI_SRAT_CPU_ENABLED` bit is clear and calls `bad_srat()` when the structure is too short or the proximity domain cannot be mapped. `bad_srat()` at `drivers/acpi/numa/srat.c:305` disables SRAT globally, which causes later callback checks to return without recording more state. `x86_acpi_numa_init()` turns that into a failure result, and `x86_numa_init()` falls back to legacy AMD detection or to a single fake node.
 
@@ -68,7 +67,7 @@ The AMD parser illustrates a third category: information that exists but is not 
 
 Finally, memoryless nodes complicate every consumer. `Documentation/mm/numa.rst:55-59` states that x86 hides a node representing a cell with no memory and reassigns its CPUs to a node with memory. The code implements that through `numa_init_array()` at `arch/x86/mm/numa.c:154`, which round-robins unknown CPUs across online nodes, and through `init_cpu_to_node()` at `:288`, which clears assignments to offline nodes. The practical consequence is that `cpu_to_node(cpu)` is the correct local node name, but the node's memory may physically belong elsewhere. That is why allocation uses `numa_mem_id()` as the local memory node, and why automatic balancing checks `node_state(dst_nid, N_MEMORY)` before considering migration.
 
-### 17.1.8 How a reader should trace a placement decision
+### 17.1.7 How a reader should trace a placement decision
 
 When confronted with a concrete placement question, follow the same order the kernel uses. First ask whether the address is in a VMA with a policy. `get_vma_policy()` resolves a VMA policy before a task policy, and shared objects may supply their own policy through `vm_ops->get_policy()`. Second ask whether the nodemask is constrained by cpusets. `mpol_set_nodemask()` intersects with `cpuset_current_mems_allowed`, and `cpuset_nodemask_valid_mems_allowed()` is checked again for bind allocations. Third ask which zone the allocation wants: `apply_policy_zone()` prevents low-zone allocations from being governed by a policy intended for the highest policy zone. Fourth ask how the policy maps to a preferred node: `policy_nodemask()` handles that translation. Fifth ask whether the allocator can satisfy the request on the preferred node; if not, the zonelist and the GFP flags determine fallback.
 
@@ -76,7 +75,7 @@ For an existing folio, the order is similar but ends in migration. A fault that 
 
 For pressure-driven movement, start instead in chapter 16. Reclaim decides that a node is under pressure and asks the tier layer for a target. `next_demotion_node()` returns one preferred node chosen from `node_demotion[]`; `node_get_allowed_targets()` returns the broader lower-tier mask. Demotion is a reclaim action and is disabled by default through `numa_demotion_enabled`. It does not depend on hinting PTEs, and in the reference build it is the only movement path that is actually compiled for tiered memory.
 
-### 17.1.9 Why the four mechanisms are kept separate
+### 17.1.8 Why the four mechanisms are kept separate
 
 It is tempting to merge topology enumeration, policy, balancing, and tiering into one "NUMA subsystem", but the code shows four different lifetimes and four different authorities. Enumeration runs once at boot, or on hotplug events, and produces immutable-ish names: node IDs, CPU masks, and distances. Policy is per task, per VMA, or per shared object, and is set by explicit system calls. Automatic balancing is a dynamic control loop owned by the scheduler and gated by a build option. Tiering is a classification graph maintained under a mutex and published with RCU, consumed by reclaim and migration. Each has a different update rate and a different failure mode, so a single monolithic object would either serialize hot paths unnecessarily or mix policy with observation.
 
