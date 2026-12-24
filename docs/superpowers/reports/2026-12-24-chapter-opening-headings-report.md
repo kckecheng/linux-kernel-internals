@@ -50,7 +50,7 @@
   1. The `### X.1.1 …` heading line is deleted; its body paragraphs remain verbatim immediately under the new `## X.1` heading (or after the existing lead paragraphs and concept markers).
   2. Every remaining `### X.1.N` heading with N ≥ 2 becomes `### X.1.(N−1)` (heading number only).
   3. Every intra-chapter prose reference `section X.1.N` with N ≥ 2 becomes `section X.1.(N−1)`.
-  4. `§X.2` and higher headings, H1 titles, concept owner/anchor markers, the `§1.16` conceptual spine, version stamps, links, Mermaid fences, and all other prose remain byte-identical. Later rationale headings containing "Why" (such as `§17.1.9 Why the four mechanisms are kept separate`) are unchanged after their number decrement.
+  4. `§X.2` and higher headings, H1 titles, concept owner/anchor markers, the `§1.16` conceptual spine, version stamps, links, Mermaid fences, and all other prose remain byte-identical. Later rationale headings containing "Why" keep their wording after their number decrement (for example old `§17.1.9 Why the four mechanisms are kept separate` is now `§17.1.8 Why the four mechanisms are kept separate`).
 - Net effect: `### X.1.N` headings drop from 95 to 70; 25 heading lines removed. The old → new mapping is therefore uniform: old `§X.1.1` content is promoted into `§X.1`, and old `§X.1.N` (N ≥ 2) → new `§X.1.(N−1)` in each of Chapters 06–30.
 
 ### Updated prose reference sites
@@ -59,16 +59,16 @@ Ten `section X.1.N` prose references exist in the corpus and all ten were update
 
 | # | File:line | Old → new | Context |
 |---|---|---|---|
-| 1 | `12-synchronization.md:16` | `section 12.1.3` → `section 12.1.2` | Lock-choice decision tree (preemption paragraph) |
-| 2 | `12-synchronization.md:188` | `section 12.1.2` → `section 12.1.1` | Context rules (`struct lockdep_map` paragraph) |
-| 3 | `12-synchronization.md:343` | `section 12.1.3` → `section 12.1.2` | Lock-choice decision tree (SRCU paragraph) |
-| 4 | `12-synchronization.md:363` | `section 12.1.2` → `section 12.1.1` | Context rules (`CONFIG_PROVE_LOCKING` paragraph) |
-| 5 | `15-process-address-space.md:341` | `section 15.1.4` → `section 15.1.3` | Historical note (scope discipline) |
-| 6 | `16-reclaim-and-swap.md:397` | `section 16.1.5` → `section 16.1.4` | Historical note (scope discipline) |
-| 7 | `16-reclaim-and-swap.md:403` | `section 16.1.5` → `section 16.1.4` | "Then and now" paragraph |
-| 8 | `28-tracing-and-observability.md:305` | `section 28.1.3` → `section 28.1.2` | Configuration boundary |
-| 9 | `30-modules-and-livepatch.md:78` | `section 30.1.3` → `section 30.1.2` | Virtualization functions named |
-| 10 | `30-modules-and-livepatch.md:439` | `section 30.1.3` → `section 30.1.2` | Canonical names listed |
+| 1 | `12-synchronization.md:15` | `section 12.1.3` → `section 12.1.2` | Lock-choice decision tree (preemption paragraph) |
+| 2 | `12-synchronization.md:187` | `section 12.1.2` → `section 12.1.1` | Context rules (`struct lockdep_map` paragraph) |
+| 3 | `12-synchronization.md:342` | `section 12.1.3` → `section 12.1.2` | Lock-choice decision tree (SRCU paragraph) |
+| 4 | `12-synchronization.md:362` | `section 12.1.2` → `section 12.1.1` | Context rules (`CONFIG_PROVE_LOCKING` paragraph) |
+| 5 | `15-process-address-space.md:340` | `section 15.1.4` → `section 15.1.3` | Historical note (scope discipline) |
+| 6 | `16-reclaim-and-swap.md:396` | `section 16.1.5` → `section 16.1.4` | Historical note (scope discipline) |
+| 7 | `16-reclaim-and-swap.md:402` | `section 16.1.5` → `section 16.1.4` | "Then and now" paragraph |
+| 8 | `28-tracing-and-observability.md:304` | `section 28.1.3` → `section 28.1.2` | Configuration boundary |
+| 9 | `30-modules-and-livepatch.md:77` | `section 30.1.3` → `section 30.1.2` | Virtualization functions named |
+| 10 | `30-modules-and-livepatch.md:438` | `section 30.1.3` → `section 30.1.2` | Canonical names listed |
 
 ## 3. Per-chapter word deltas
 
@@ -117,7 +117,7 @@ Dated specs, plans, and audit reports under `docs/superpowers/` retain their his
 
 ## 5. Structural diff check
 
-A strict line classification of `git diff 58248fd..HEAD -- linux-kernel-internals/` found **zero unexpected changed lines**: 31 `## X.1` replacements, 25 deleted `### X.1.1` heading lines, 70 decremented `### X.1.N` heading lines, and 10 prose `section X.1.N` reference lines. No H1, `§X.2+`, concept owner/anchor marker, version stamp, link, Mermaid fence, or `tools/` file changed; no body paragraph was deleted.
+A strict line classification of `git diff 58248fd..HEAD -- linux-kernel-internals/` found **zero unexpected changed lines**: 31 `## X.1` replacements (31 deletions + 31 insertions), 25 deleted `### X.1.1` heading lines, 25 deleted blank lines left by those deletions, 70 decremented `### X.1.N` heading lines, 10 prose `section X.1.N` reference lines, and 1 `README.md` "Final inventory" line — 112 insertions and 162 deletions in total. No H1, `§X.2+`, concept owner/anchor marker, version stamp, link, Mermaid fence, or `tools/` file changed; no body paragraph was deleted.
 
 ## 6. Verification: verbatim validator output
 
