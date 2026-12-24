@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 exposes hardware virtualization 
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 29.1 Why this chapter exists
+## 29.1 Two directions of the same problem
 
-### 29.1.1 Two directions of the same problem
 
 Virtualization appears in the kernel in two directions that are easy to confuse because they share vocabulary but not code paths. In the *host* direction, a privileged kernel turns hardware virtualization extensions into a set of file descriptors and ioctls so that user space can run a guest operating system. The host does not implement a machine by interpreting instructions; it configures the processor to run guest code directly and to trap only the operations that need emulation. In the *guest* direction, the same kernel runs inside a virtual machine and uses paravirtualized devices to get efficient block, network, console, and input I/O. The two directions meet at the virtio specification: a host-side device model and a guest-side driver agree on a shared descriptor format and a notification protocol.
 
@@ -20,7 +19,7 @@ The guest direction is named virtio. A virtio device is discovered as a PCI func
 
 > **Then and now:** The old way to host a second operating system was full binary translation or platform emulation in user space, with the kernel providing little more than memory and threads. Hardware virtualization extensions changed the division of labor: the kernel became a resource manager and trap dispatcher rather than an interpreter, and user space became the device model. On the guest side, emulated devices were once the only option and every I/O operation trapped into the monitor. Virtio replaced that with rings in guest memory and a single kick on the notification path. In Linux 6.18 the host-side implementation is the KVM (`CONFIG_KVM` not set) subsystem described here, and the guest-side implementation is the virtio PCI driver and its class drivers, both present in the reference build.
 
-### 29.1.2 Ownership boundary
+### 29.1.1 Ownership boundary
 
 This chapter is the single owning definition for the host x86 virtualization structures, the vCPU execution loop, the VMX and SVM world-switch mechanics, guest memory mapping, and the virtio device and queue mechanics. Sibling chapters consume these definitions and link back rather than restating them.
 
@@ -30,7 +29,7 @@ This chapter is the single owning definition for the host x86 virtualization str
 
 The negative boundary is equally important. This chapter does not explain how a folio is allocated, how a spinlock is implemented, how a scheduler picks a task to run, or how a network packet is routed after it leaves the virtio net driver. [Chapter 30, Modules and livepatch](30-modules-and-livepatch.md) consumes the canonical names introduced here — `struct kvm`, `struct kvm_vcpu`, `kvm_vcpu_ioctl()`, `vmx_vcpu_run()`, and `svm_vcpu_run()` — when discussing loadable module namespaces and livepatch target selection; those names are fixed here so that later chapters do not invent aliases.
 
-### 29.1.3 Reference configuration in one paragraph
+### 29.1.2 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is `arch/x86/configs/x86_64_defconfig`. `CONFIG_VIRTUALIZATION` is enabled by `default y` at `arch/x86/kvm/Kconfig:8-10` with no literal defconfig line; that option only reveals the submenu and adds no code. `CONFIG_KVM` is a defaultless tristate at `arch/x86/kvm/Kconfig:52-54`, absent from the defconfig, with no enabled x86 select chain, so `CONFIG_KVM` is not set in the reference build. `CONFIG_KVM_X86` is `def_tristate KVM if (KVM_INTEL != n || KVM_AMD != n)` at `arch/x86/kvm/Kconfig:20-21` and is therefore also not set. `CONFIG_KVM_INTEL` is a defaultless tristate at `arch/x86/kvm/Kconfig:96-99` that depends on `KVM` and `IA32_FEAT_CTL`, and `CONFIG_KVM_AMD` is a defaultless tristate at `arch/x86/kvm/Kconfig:146-149` that depends on `KVM` and either `CPU_SUP_AMD` or `CPU_SUP_HYGON`; both are absent from the defconfig and not set. On the guest side the picture is the opposite: `CONFIG_VIRTIO_PCI=y` at `arch/x86/configs/x86_64_defconfig:227` selects `VIRTIO_PCI_LIB` and `VIRTIO` at `drivers/virtio/Kconfig:50-54`, and `CONFIG_VIRTIO_BLK=y`, `CONFIG_VIRTIO_NET=y`, `CONFIG_VIRTIO_CONSOLE=y`, and `CONFIG_VIRTIO_INPUT=y` appear at lines 134, 156, 181, and 228. `CONFIG_HYPERVISOR_GUEST=y` at line 32 and `CONFIG_PARAVIRT=y` at line 33 provide guest-side paravirtualization context and must not be conflated with the host path. Section 29.9 records every state with evidence.
 

@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 turns a device's ordinary memory
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 25.1 Why this chapter exists
+## 25.1 The address a device uses is not a CPU address
 
-### 25.1.1 The address a device uses is not a CPU address
 
 A driver normally thinks in virtual addresses. The kernel allocates a buffer, the driver receives a pointer, and the device is told to read or write that buffer. Hardware outside the CPU, however, does not walk the process page tables. A PCI function, a storage controller, or a network adapter places an address on the bus, and that address is interpreted according to the platform's I/O address space. On a modern x86_64 system the DMA address may be identical to a physical address, but it may also be an IOVA: an I/O virtual address translated by an IOMMU into a physical address. The DMA API exists so that a driver can obtain the address the device must use without knowing which of those cases applies.
 
@@ -26,7 +25,7 @@ What "coherent" hardware guarantees is precisely that this explicit maintenance 
 
 The alternative — letting each driver program physical addresses and invoke architecture-specific cache operations — would tie every driver to the bus coherence model, the IOMMU presence, and the bounce-buffer policy of the machine it runs on. The DMA API instead makes direction and buffer lifetime the driver's contract, and lets the kernel select direct mapping, IOMMU translation, or SWIOTLB bounce behind that contract (§§25.3.3–25.3.7). Address translation and cache ownership are the two halves of the same handoff: the driver hands over a buffer with a declared direction, receives a DMA address valid for the device, and does not touch that buffer again until the handoff is reversed.
 
-### 25.1.2 Ownership boundary
+### 25.1.1 Ownership boundary
 
 [23-device-model-and-drivers.md](23-device-model-and-drivers.md) owns `struct device`, `struct bus_type`, driver binding, and the `dma_configure` hook. This chapter consumes those names. When the driver core calls `dev->bus->dma_configure` at `drivers/base/dd.c:641-642`, it enters a bus-specific DMA setup path; this chapter explains what the IOMMU side of that path does, not how the driver core matches a driver to a device.
 
@@ -34,7 +33,7 @@ The alternative — letting each driver program physical addresses and invoke ar
 
 The boundary for userspace assignment is deliberately narrow. VFIO is presented as a gated consumer of IOMMU groups and domains. The section explains `struct vfio_device`, registration, and the first step of attaching a group to a domain; it does not describe VFIO container internals, device cdev lifetimes, or the full user API. IOMMUFD is named as the modern userspace API and as not enabled in the reference configuration, but its object model is left to the official documentation and to virtualization consumers.
 
-### 25.1.3 Reference configuration in one paragraph
+### 25.1.2 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree. The reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. It sets `CONFIG_AMD_IOMMU = y` at line 230 and `CONFIG_INTEL_IOMMU = y` at line 231, so both x86 IOMMU DMA-translation implementations are compiled in and are active IOMMU paths for devices placed under their control. It explicitly leaves `CONFIG_INTEL_IOMMU_DEFAULT_ON` not set at line 232. `CONFIG_IOMMU_SUPPORT` is enabled by `default y` at `drivers/iommu/Kconfig:14-17` with no literal defconfig line. `CONFIG_IOMMU_DEFAULT_DMA_LAZY` is enabled by the X86 choice default at `drivers/iommu/Kconfig:95-99`, also with no literal defconfig line. In contrast, `CONFIG_IRQ_REMAP`, `CONFIG_VFIO`, and `CONFIG_IOMMUFD` are NOT SET. Those three features are therefore described as gated mechanisms rather than reference-config behavior.
 

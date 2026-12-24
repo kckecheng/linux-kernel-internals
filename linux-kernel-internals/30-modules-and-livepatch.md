@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 turns a relocatable ELF object i
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 30.1 Why this chapter exists
+## 30.1 The problem loadable modules solve
 
-### 30.1.1 The problem loadable modules solve
 
 A monolithic kernel can be built with every driver and filesystem compiled in, but that forces a single binary to carry code that most machines never use. Loadable modules are the mechanism that keeps the kernel monolithic in execution while making it modular in distribution: code is compiled as an independent relocatable object, stored on disk, and turned into running kernel text only when the capability is needed. The same mechanism lets a vendor ship a driver without rebuilding the kernel, lets a distribution ship a single generic kernel image for many hardware configurations, and lets a system administrator replace a faulty driver without relinking anything.
 
@@ -16,13 +15,13 @@ In Linux 6.18 the module loader is a substantial subsystem, not a thin wrapper a
 
 The module subsystem is also the point where several other mechanisms meet. The driver core calls into module autoloading when a bus exports a modalias; sysfs exposes module state and parameters; kallsyms tracks module symbols for debuggers; tracing and ftrace patch module text; security modules and lockdown constrain which modules may load; and the livepatch subsystem depends on modules for its own delivery vehicle. Each of those relationships is described here only to the depth needed to understand the module path, with the owning chapter linked for the full treatment.
 
-### 30.1.2 The problem livepatch solves
+### 30.1.1 The problem livepatch solves
 
 Rebooting a machine to apply a kernel fix has a cost in availability that is unacceptable for many deployments. Kernel live patching replaces the body of a running kernel function with a new implementation while the kernel continues to serve work. The 6.18 implementation does this by registering an ftrace handler on the old function and, when that function is entered, redirecting the instruction pointer to the replacement function. Because different tasks can be running different versions during a transition, the subsystem carries a per-task patch state and a consistency model that checks task stacks before declaring a transition complete.
 
 Livepatch is delivered through a module. A patch module declares a set of objects (the kernel itself or a named module), a list of functions to replace in each object, and optional callbacks to prepare state before and after the switch. The loader marks such a module with a special flag, preserves its ELF information so that relocations can be applied to the patch code, and calls into the livepatch core at module-coming and module-going time. The patch module then calls `klp_enable_patch()` to begin the transition. This chapter covers that path from the patch declaration to the ftrace handler, but it does not duplicate the tracing internals that make ftrace itself work.
 
-### 30.1.3 Ownership boundary
+### 30.1.2 Ownership boundary
 
 This chapter is the single owning definition for the module object format, the load and unload control flow, module signature verification, module parameters, and the livepatch patch-application path. Sibling chapters consume these definitions and link back rather than restating them.
 
@@ -34,7 +33,7 @@ This chapter is the single owning definition for the module object format, the l
 
 The negative boundary is equally important. This chapter does not explain the initcall level table, the syscall entry stub, the LSM decision procedure, or the ftrace ring buffer. It does not describe how a driver binds to a device, how a folio is allocated, or how a kernel build produces a `.ko` file in detail; the last of those is a tooling concern owned by chapter 31.
 
-### 30.1.4 Reference configuration in one paragraph
+### 30.1.3 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is `arch/x86/configs/x86_64_defconfig`. `CONFIG_MODULES=y` at `arch/x86/configs/x86_64_defconfig:55` and `CONFIG_MODULE_UNLOAD=y` at line 56 make module loading and removal active behavior in the reference build. `CONFIG_KALLSYMS` is enabled by `default y` at `init/Kconfig:1935-1937` with no literal defconfig line, and `CONFIG_KALLSYMS_ALL=y` at `arch/x86/configs/x86_64_defconfig:28`; both matter because symbol resolution and livepatch depend on the kernel symbol table. By contrast, `CONFIG_MODULE_SIG` is a defaultless bool at `kernel/module/Kconfig:251-256` and is absent from the defconfig, so signature verification is source-supported but gated off here. `CONFIG_MODULE_SIG_FORCE` depends on `MODULE_SIG` at `kernel/module/Kconfig:273-278` and is likewise not set. `CONFIG_MODULE_SIG_ALL` has `default y` at `kernel/module/Kconfig:280-283` but depends on `MODULE_SIG || IMA_APPRAISE_MODSIG`, and neither option is set in the reference build, so automatic signing is not effective. `CONFIG_LIVEPATCH` is a defaultless bool at `kernel/livepatch/Kconfig:7-14` depending on `DYNAMIC_FTRACE_WITH_REGS || DYNAMIC_FTRACE_WITH_ARGS`, `MODULES`, `SYSFS`, `KALLSYMS_ALL`, `HAVE_LIVEPATCH`, and `!TRIM_UNUSED_KSYMS`. `CONFIG_HAVE_LIVEPATCH` is selected for x86_64 at `arch/x86/Kconfig:264`, but `CONFIG_FUNCTION_TRACER` is defaultless and absent at `kernel/trace/Kconfig:225-233`, so `CONFIG_DYNAMIC_FTRACE` at `kernel/trace/Kconfig:291-295` and the `WITH_REGS` and `WITH_ARGS` variants at `kernel/trace/Kconfig:314-331` are not set; livepatch is therefore also gated off. Section 30.10 records every state with evidence.
 
@@ -76,7 +75,7 @@ Relocations are applied after `simplify_symbols()` has resolved the symbols, bec
 
 A module resolves undefined symbols against tables linked into the kernel image. `struct kernel_symbol` in `kernel/module/internal.h` holds the symbol value (or a PC-relative offset on configurations that use `CONFIG_HAVE_ARCH_PREL32_RELOCATIONS`), the name pointer, and the namespace pointer. The linker collects these into `__start___ksymtab` / `__stop___ksymtab` for ordinary exports and into `__start___ksymtab_gpl` / `__stop___ksymtab_gpl` for GPL-only exports, with parallel CRC tables `__start___kcrctab` and `__start___kcrctab_gpl`.
 
-`EXPORT_SYMBOL()` and `EXPORT_SYMBOL_GPL()` in `include/linux/export.h` place a symbol into the appropriate table. `EXPORT_SYMBOL_NS()` and its GPL variant add a namespace string, and `verify_module_namespace()` in `kernel/module/main.c` enforces that a module importing a namespaced symbol declares `MODULE_IMPORT_NS()` for that namespace. That is the mechanism by which a subsystem can mark an interface as intentionally narrow: the virtualization functions named in section 30.1.3 are exported for use by other kernel code, but a module that wants to call one of them must declare the corresponding namespace import.
+`EXPORT_SYMBOL()` and `EXPORT_SYMBOL_GPL()` in `include/linux/export.h` place a symbol into the appropriate table. `EXPORT_SYMBOL_NS()` and its GPL variant add a namespace string, and `verify_module_namespace()` in `kernel/module/main.c` enforces that a module importing a namespaced symbol declares `MODULE_IMPORT_NS()` for that namespace. That is the mechanism by which a subsystem can mark an interface as intentionally narrow: the virtualization functions named in section 30.1.2 are exported for use by other kernel code, but a module that wants to call one of them must declare the corresponding namespace import.
 
 ## 30.3 Key data structures
 
@@ -437,7 +436,7 @@ The other direction is `copy_module_elf()` at `kernel/module/livepatch.c`, calle
 
 ### 30.9.6 Virtualization
 
-[Chapter 29, Virtualization](29-virtualization.md) fixes the canonical names listed in section 30.1.3. Those names are the concrete examples for namespaced exports and for livepatch targets: a patch could target `vcpu_run()` in the kernel image, or a named module exporting `kvm_vcpu_ioctl()`. The point of fixing the spellings in one place is that module namespace imports and patch descriptors must match the source exactly.
+[Chapter 29, Virtualization](29-virtualization.md) fixes the canonical names listed in section 30.1.2. Those names are the concrete examples for namespaced exports and for livepatch targets: a patch could target `vcpu_run()` in the kernel image, or a named module exporting `kvm_vcpu_ioctl()`. The point of fixing the spellings in one place is that module namespace imports and patch descriptors must match the source exactly.
 
 ## 30.10 Configuration labels and reference states
 

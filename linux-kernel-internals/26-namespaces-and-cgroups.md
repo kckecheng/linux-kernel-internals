@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 turns a single kernel into many 
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 26.1 Why this chapter exists
+## 26.1 Two orthogonal primitives: namespaces and cgroups
 
-### 26.1.1 Two orthogonal primitives
 
 A process on a modern Linux system lives inside two independent sets of kernel machinery. The first set answers the question *what can this task see?* It determines which host name `uname()` returns, which process identifiers are visible, which network devices and routing tables exist, which mount tree is rooted at `/`, which IPC objects an identifier names, which clock offsets apply, which cgroup paths are reported, and which user and group IDs map to kernel credentials. That set is the namespace subsystem. The second set answers the question *how much of the machine can this task consume?* It attaches tasks to nodes in one or more trees and lets controllers on those trees distribute CPU time, I/O bandwidth, process counts, hugepages, RDMA resources, and — when compiled in — memory. That set is the cgroup subsystem.
 
@@ -16,7 +15,7 @@ The two are orthogonal by design. A namespace changes the *names* and *visibilit
 
 Understanding the pair requires reading them at the level of kernel objects, not just user-visible syscalls. `clone()`, `unshare()`, and `setns()` are the user-facing entry points for namespaces, but the kernel's real unit of isolation is the `struct nsproxy` referenced by each task and the set of per-namespace objects it points to. Likewise, writing a PID into a cgroup's `cgroup.procs` file is the user-visible act, but the kernel's real unit of scheduling and accounting is the `struct css_set` and the `struct cgroup_subsys_state` objects it aggregates. This chapter follows those kernel objects.
 
-### 26.1.2 Ownership boundary
+### 26.1.1 Ownership boundary
 
 This chapter is the single owning definition for the namespace model, for cgroup v2 core, for resource-control concepts, and for memory cgroup architecture. Several sibling chapters consume those definitions and must not be re-derived here.
 
@@ -26,7 +25,7 @@ This chapter is the single owning definition for the namespace model, for cgroup
 
 Memory cgroups deserve a specific note because they straddle chapters. The `struct mem_cgroup` definition, its css lifecycle, and its controller registration are authoritative here. The reclaim walk that consumes a memory cgroup's `struct lruvec` is authoritative in chapter 16. This chapter explains the controller and its accounting objects; it does not repeat the reclaim state machine.
 
-### 26.1.3 Reference configuration in one paragraph
+### 26.1.2 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree and the reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. Namespace support is on: `CONFIG_NAMESPACES` is enabled by `default !EXPERT` at `init/Kconfig:1345-1348` because `EXPERT` is absent from the defconfig, its `MULTIUSER` dependency is `default y` at `init/Kconfig:1648-1650`, and the UTS, time, IPC, PID, and network namespace symbols are `default y` at `init/Kconfig:1357-1405`. Mount and cgroup namespaces have no standalone Kconfig symbol. `CONFIG_USER_NS` is NOT SET: it is `default n` at `init/Kconfig:1380-1382`, absent from the defconfig, and no `select USER_NS` exists. Cgroups are on with `CONFIG_CGROUPS=y` at line 14 and a broad controller set at lines 15-26 and 58-60, 117. Critically for resource control, `CONFIG_MEMCG`, `CONFIG_CGROUP_WRITEBACK`, `CONFIG_CGROUP_BPF`, `CONFIG_CFS_BANDWIDTH`, and `CONFIG_RT_GROUP_SCHED` are all NOT SET in the reference build, while `CONFIG_FAIR_GROUP_SCHED` is enabled because it defaults to `CONFIG_CGROUP_SCHED`. This chapter is therefore written about cgroup v2 core with a compiled-in controller set that does **not** include the memory controller, CPU bandwidth throttling, real-time group scheduling, or BPF-based cgroup device filtering. Section 26.9 gives the full configuration table.
 

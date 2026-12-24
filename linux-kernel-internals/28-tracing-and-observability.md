@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 turns kernel activity into obser
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 28.1 Why this chapter exists
+## 28.1 Three questions about a running kernel
 
-### 28.1.1 Three questions about a running kernel
 
 An operator watching a live Linux system asks three questions that are easy to state and surprisingly hard to answer from inside the kernel. *What happened?* asks for a faithful record of discrete events: a scheduler context switch, a block request issued, a file opened, a packet dropped. *How often and how long?* asks for counts and latencies, often sampled from hardware counters or gathered by instrumenting hot paths. *Why did it go wrong?* asks for the state of the machine at the moment of failure, including firmware and bootloader state that no running kernel can still hold.
 
@@ -18,7 +17,7 @@ The most important discipline in this chapter is separating *compiled in*, *enab
 
 > **Then and now:** In 2.6-era kernels, high-volume event capture was assembled from relay channels and per-tracer control files under debugfs, and each tracer exposed its own ad-hoc format. Linux 6.18 replaced that picture with a single trace-event layer, one shared per-CPU ring buffer, and a dedicated tracefs mounted at `/sys/kernel/tracing`; the compatibility automount under debugfs is now marked deprecated in `kernel/trace/Kconfig:203-214`. Relay survives only in narrow paths such as `CONFIG_BLK_DEV_IO_TRACE`, not as the general event transport.
 
-### 28.1.2 Ownership boundary
+### 28.1.1 Ownership boundary
 
 This chapter is the single owning definition for the tracing and observability mechanisms used elsewhere in the book. It owns the overview of the tracing subsystem, ftrace integration, tracepoints and trace events, the ring buffer, perf events, kprobes and uprobes, eBPF and its verifier, the tracefs and trace-cmd framing, and crash and panic diagnostics. Sibling chapters consume these definitions and must not re-derive them.
 
@@ -30,7 +29,7 @@ This chapter is the single owning definition for the tracing and observability m
 
 The negative boundary matters just as much. This chapter does not describe how a spinlock is implemented, how an interrupt descriptor is installed, how a folio is read, or how a denial is authorized. It does not describe how an io_uring request is submitted and completed — that is chapter 22. What it supplies is the authoritative description of how a kernel event becomes a record, which object holds the record, and which configuration symbol decides whether the path exists in the reference build.
 
-### 28.1.3 Reference configuration in one paragraph
+### 28.1.2 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree; the reference configuration is `arch/x86/configs/x86_64_defconfig`. `CONFIG_DEBUG_KERNEL=y` appears at line 263, and `CONFIG_FTRACE` is enabled by `default y if DEBUG_KERNEL` at `kernel/trace/Kconfig:194-197` with no literal defconfig line. `CONFIG_FUNCTION_TRACER` is a defaultless bool at `kernel/trace/Kconfig:225-233`, absent from the defconfig, so function-graph tracing, dynamic ftrace patching, and `CONFIG_FPROBE` are all NOT SET in this build. `CONFIG_TRACEPOINTS` and `CONFIG_RING_BUFFER` are enabled through the `TRACING` selects at `kernel/trace/Kconfig:169-178`, and `CONFIG_BLK_DEV_IO_TRACE=y` at defconfig line 268 also selects `TRACEPOINTS` and `GENERIC_TRACER` at `kernel/trace/Kconfig:688-696`. `CONFIG_KPROBES=y` is literal at defconfig line 53 and `CONFIG_KPROBE_EVENTS` is enabled by `default y` at `kernel/trace/Kconfig:739-746`; uprobes, uprobe events, and perf events are enabled by defaults and architecture selects described in section 28.15. On the other side, `CONFIG_BPF` is enabled because `CONFIG_NET=y` at defconfig line 63 selects it at `net/Kconfig:6-10`, but `CONFIG_BPF_SYSCALL` is NOT SET (`default n` at `kernel/bpf/Kconfig:27-37`, absent from defconfig, no satisfied select), so the verifier object at `kernel/bpf/Makefile:9` is not compiled. `CONFIG_BPF_JIT`, `CONFIG_BPF_EVENTS`, and `CONFIG_BPF_KPROBE_OVERRIDE` are also NOT SET. Section 28.15 is the complete table.
 
@@ -303,7 +302,7 @@ Reading a tracefs file is often a kernel call, not a cached read. The `trace` fi
 
 `trace-cmd` is a user-space tool that drives tracefs. Its `record` command enables a chosen set of events, reads `trace_pipe`, and writes a compact binary file; its `report` command decodes that file using the event formats. It does not contain kernel instrumentation of its own: every event it reports was produced by a tracepoint, a dynamic probe, or a perf event in the kernel, formatted through the mechanisms in this chapter. That is why it belongs in this chapter as framing rather than as a separate kernel mechanism.
 
-The same framing applies to the `perf` tool, which uses `perf_event_open()` instead of tracefs for most of its work, and to `bpftrace` and libbpf, which use the `bpf()` syscall. In the reference build, trace-cmd and perf are fully usable against the kernel; bpftrace and libbpf cannot load programs because `CONFIG_BPF_SYSCALL` is NOT SET. The tooling landscape therefore splits exactly along the configuration boundary described in section 28.1.3.
+The same framing applies to the `perf` tool, which uses `perf_event_open()` instead of tracefs for most of its work, and to `bpftrace` and libbpf, which use the `bpf()` syscall. In the reference build, trace-cmd and perf are fully usable against the kernel; bpftrace and libbpf cannot load programs because `CONFIG_BPF_SYSCALL` is NOT SET. The tooling landscape therefore splits exactly along the configuration boundary described in section 28.1.2.
 
 ## 28.11 Crash and panic diagnostics
 

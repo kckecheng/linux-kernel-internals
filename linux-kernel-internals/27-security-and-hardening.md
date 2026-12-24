@@ -4,9 +4,8 @@ This chapter describes how Linux 6.18 on x86_64 decides what a task may do, reco
 
 Validated against: Linux 6.18.x (x86_64)
 
-## 27.1 Why this chapter exists
+## 27.1 Three questions, three layers of machinery
 
-### 27.1.1 Three questions, three layers of machinery
 
 A modern kernel has to answer three distinct questions for almost every privileged operation. *May this task do it?* is the authorization question: the kernel must decide whether a caller owns the right credential, whether a mandatory policy permits the operation, and whether a namespace-scoped privilege applies. *What happened?* is the accountability question: an administrator needs a trustworthy, filterable record of decisions, configuration changes, and process events, even when the actor later disappears. *How hard is it to exploit the kernel itself?* is the hardening question: even with correct authorization, a memory-safety bug in kernel code should not hand an attacker a predictable address, a writable text section, an unbounded speculative side channel, or an easy path from a corrupted return address to arbitrary execution.
 
@@ -22,7 +21,7 @@ The hardening layer has the opposite shape. Its mechanisms are mostly independen
 
 > **Then and now:** In 2.6-era kernels, a security check walked a linked list of callback entries at every call site. Linux 6.18 instead compiles one static call and one static key per hook slot, so an inactive LSM costs a predictable branch and an active LSM is reached through a direct call rather than a list traversal.
 
-### 27.1.2 Ownership boundary
+### 27.1.1 Ownership boundary
 
 This chapter is the single owning definition for the canonical hardening symbols used elsewhere in the book, for LSM hook flow, for capabilities, for audit, and for the framing of KASLR, page-table isolation, control-flow enforcement, lockdown, and memory encryption. Several sibling chapters consume these definitions and must not re-derive them.
 
@@ -38,7 +37,7 @@ The same argument applies to the negative side. A chapter that mentions KASAN on
 
 The negative boundary matters as much as the positive one. This chapter does not describe how a system call crosses the entry boundary, how a slab object is poisoned, how a cgroup is attached to a task, or how a guest is launched. Each of those has an owning chapter. What this chapter supplies is the shared authorization and hardening spine: the static-call table through which policy runs, the credential sets against which capabilities are computed, the audit records that describe decisions, and the exact configuration state that determines which hardening mechanisms are present in the reference build.
 
-### 27.1.3 Reference configuration in one paragraph
+### 27.1.2 Reference configuration in one paragraph
 
 The source of truth is the Linux 6.18 source tree; the reference configuration is upstream `arch/x86/configs/x86_64_defconfig`. Mandatory access control and accounting are active: `CONFIG_SECURITY=y`, `CONFIG_SECURITY_NETWORK=y`, `CONFIG_SECURITY_SELINUX=y`, and `CONFIG_SECURITY_SELINUX_BOOTPARAM=y` appear at `arch/x86/configs/x86_64_defconfig:258-261`, and `CONFIG_AUDIT=y` appears at line 4. Capabilities are compiled as the first-ordered LSM whenever `CONFIG_SECURITY` is enabled. Several protections are active by Kconfig default rather than by a literal defconfig line: `CONFIG_RANDOMIZE_BASE`, `CONFIG_RANDOMIZE_MEMORY`, `CONFIG_MITIGATION_PAGE_TABLE_ISOLATION`, `CONFIG_STRICT_KERNEL_RWX`, and both stack-protector symbols. `CONFIG_DEBUG_WX=y` is literal at line 265. On the negative side, `CONFIG_SECURITY_APPARMOR`, `CONFIG_SECURITY_LOCKDOWN_LSM`, `CONFIG_SECURITY_DMESG_RESTRICT`, `CONFIG_KASAN`, `CONFIG_AMD_MEM_ENCRYPT`, and `CONFIG_X86_USER_SHADOW_STACK` are NOT SET. CET is the subtle case: `CONFIG_X86_CET` is `def_bool n`, but `CONFIG_X86_KERNEL_IBT` is `def_bool y` with toolchain dependencies and selects `CONFIG_X86_CET`, so a toolchain-qualified build can enable kernel IBT even though no literal `CONFIG_X86_CET` line exists in the defconfig. Section 27.11 records every state with evidence.
 
