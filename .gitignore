@@ -1,6 +1,8 @@
 # 大型参考材料：不纳入版本控制，源文件保留在磁盘上供校验使用
 linux-6.18/
 linux-6.18.tar.xz
+linux-7.4/
+linux-7.4.tar.xz
 UTLK_en.pdf
 _extract/
 
