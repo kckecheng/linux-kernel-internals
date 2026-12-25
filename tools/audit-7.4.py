@@ -69,7 +69,7 @@ TABLE_STATE_CELL_RE = re.compile(r"^(?:=y|=m|=n|absent|not\s+set|enabled|disable
 CHARACTERISTICS = [
     {
         "id": "C1",
-        "claim": "C Android Binder driver is absent; Rust Binder is the only implementation "
+        "claim": "C1 Android Binder driver is absent; Rust Binder is the only implementation "
                  "(CONFIG_ANDROID_BINDER_IPC_RUST depends on CONFIG_RUST); Rust support is no "
                  "longer labelled experimental",
         "chapters": "31, 08, 24",

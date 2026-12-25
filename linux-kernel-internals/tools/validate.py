@@ -241,12 +241,16 @@ def inside(pos, spans):
 
 SYMBOL_CACHE_NAME = ".validate-symbol-cache.json"
 _MAKEFILE_VERSION_RE = re.compile(
-    r"^\s*(VERSION|PATCHLEVEL|SUBLEVEL)\s*=\s*(\S+)\s*(?:#.*)?$"
+    r"^\s*(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)\s*=\s*(\S*)\s*(?:#.*)?$"
 )
 
 
 def _kernel_version(root):
-    """Return the (VERSION, PATCHLEVEL, SUBLEVEL) triple from <root>/Makefile."""
+    """Return the (VERSION, PATCHLEVEL, SUBLEVEL) triple from <root>/Makefile.
+
+    A non-empty EXTRAVERSION is appended so trees sharing a version triple but
+    differing in extra version do not share a symbol cache entry.
+    """
     makefile = root / "Makefile"
     if not makefile.is_file():
         return None
@@ -259,7 +263,9 @@ def _kernel_version(root):
     except OSError:
         return None
     if all(key in values for key in ("VERSION", "PATCHLEVEL", "SUBLEVEL")):
-        return (values["VERSION"], values["PATCHLEVEL"], values["SUBLEVEL"])
+        triple = (values["VERSION"], values["PATCHLEVEL"], values["SUBLEVEL"])
+        extra = values.get("EXTRAVERSION", "")
+        return triple + ((extra,) if extra else ())
     return None
 
 
@@ -293,6 +299,8 @@ def get_symbol_index():
     global _SYMBOL_CACHE
     if _SYMBOL_CACHE is not None:
         return _SYMBOL_CACHE
+    if KERNEL_ROOT is None:
+        return set(), set()
 
     root = KERNEL_ROOT.resolve()
     cache_key = json.dumps([str(root), _kernel_version(root)])
@@ -317,16 +325,25 @@ def get_symbol_index():
     structs, funcs = _scan_symbol_index(root)
     _SYMBOL_CACHE = (structs, funcs)
     if USE_CACHE:
+        tmp_path = root / ("%s.tmp.%d" % (SYMBOL_CACHE_NAME, os.getpid()))
         try:
             payload = {
                 "key": cache_key,
                 "structs": sorted(name.decode("ascii") for name in structs),
                 "funcs": sorted(name.decode("ascii") for name in funcs),
             }
-            with cache_path.open("w", encoding="utf-8") as handle:
+            with tmp_path.open("w", encoding="utf-8") as handle:
                 json.dump(payload, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(str(tmp_path), str(cache_path))
         except OSError:
             pass
+        finally:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return _SYMBOL_CACHE
 
 
