@@ -82,6 +82,14 @@ CHARACTERISTICS = [
             ("init/Kconfig", 2060, "config RUST"),
             ("init/Kconfig", 2061, 'bool "Rust support"'),
         ],
+        "absence_checks": [
+            ("no_text", "drivers/android/Kconfig", r"^\s*config\s+ANDROID_BINDER_IPC\s*$"),
+            ("no_file", "drivers/android/binder/binder.c", ""),
+            ("no_file", "drivers/android/binder/binder_alloc.c", ""),
+            ("no_file", "drivers/android/binder/binderfs.c", ""),
+            ("no_file", "drivers/android/binder/binder_trace.c", ""),
+            ("no_text_in_range", "init/Kconfig", "2060:2087", r"\bexperimental\b"),
+        ],
         "note": "No C binder*.c remains in drivers/android/binder/; config RUST has no "
                 "experimental label in 7.4 (the 'still experimental' word at init/Kconfig:1796 "
                 "belongs to CONFIG_IO_URING_MOCK_FILE, not Rust).",
@@ -118,6 +126,10 @@ CHARACTERISTICS = [
             ("fs/f2fs/sysfs.c", 1429, "metadata_cache"),
             ("fs/ntfs3/file.c", 840, "file.ads"),
             ("fs/ntfs3/fsntfs.c", 91, "QUERY_STREAMS"),
+        ],
+        "absence_checks": [
+            ("no_dir", "fs/bfs", ""),
+            ("no_text", "fs/Kconfig", r"^\s*(?:menu)?config\s+BFS_FS\s*$"),
         ],
         "note": "CORRECT: Btrfs v1 space cache is no longer used (deprecated with a "
                 "fallback warning, not a hard mount rejection); 'faster reflinks' is a "
@@ -220,6 +232,11 @@ CHARACTERISTICS = [
             ("fs/proc/task_mmu.c", 1417, "rcu_read_lock"),
             ("fs/proc/task_mmu.c", 1420, "vma_rcu_iter_init"),
             ("fs/proc/task_mmu.c", 170, "fallback_to_mmap_lock"),
+        ],
+        "absence_checks": [
+            ("no_text", "mm/slub.c", r"\bmmap\b|\bslab_mmap\b"),
+            ("no_text", "mm/slab_common.c", r"\bmmap\b|\bslab_mmap\b"),
+            ("no_text", "mm/slab.h", r"\bmmap\b|\bslab_mmap\b"),
         ],
         "note": "DROP 'slab mmap-path improvement': no mmap/slab_mmap code or symbol exists "
                 "in mm/slub.c, mm/slab_common.c, or mm/slab.h in 7.4 (nor in 6.18). "
@@ -377,8 +394,9 @@ def audit_citations(chapters, cache):
             "missing_paths": [], "out_of_range": [], "symbol_mismatches": [],
             "unresolved_shortcuts": [], "strict_sentence_symbol_mismatches": 0,
         }
-        last_path = None
         for line_no, line in enumerate(text.splitlines(), 1):
+            # A `:NNN` shortcut resolves only against a full path on the same line.
+            last_path = None
             tokens = list(INE.finditer(line))
             citations = []
             for match in tokens:
@@ -454,11 +472,125 @@ def build_defconfig_index(cache):
     return states
 
 
+KCONFIG_EXPR_TOKEN_RE = re.compile(r"\s*(&&|\|\||!=|=|\(|\)|!|[A-Za-z0-9_]+)")
+
+
+def eval_kconfig_expr(expr, enabled):
+    """Evaluate a simple Kconfig boolean expression against an enabled symbol set.
+
+    Unknown symbols are treated as false (conservative under-approximation), so
+    an arch-specific selector cannot be mistaken for an x86_64-reachable one.
+    """
+    if not expr:
+        return True
+    tokens = []
+    pos = 0
+    while pos < len(expr):
+        if expr[pos].isspace():
+            pos += 1
+            continue
+        match = KCONFIG_EXPR_TOKEN_RE.match(expr, pos)
+        if not match:
+            return False
+        tokens.append(match.group(1))
+        pos = match.end()
+    index = [0]
+
+    def peek():
+        return tokens[index[0]] if index[0] < len(tokens) else None
+
+    def take():
+        value = peek()
+        index[0] += 1
+        return value
+
+    def parse_or():
+        result = parse_and()
+        while peek() == "||":
+            take()
+            result = parse_and() or result
+        return result
+
+    def parse_and():
+        result = parse_unary()
+        while peek() == "&&":
+            take()
+            result = parse_unary() and result
+        return result
+
+    def parse_unary():
+        if peek() == "!":
+            take()
+            return not parse_unary()
+        return parse_atom()
+
+    def parse_atom():
+        token = take()
+        if token is None:
+            return False
+        if token == "(":
+            value = parse_or()
+            if take() != ")":
+                return False
+            return value
+        if not re.match(r"^[A-Za-z0-9_]+$", token):
+            return False
+        operator = peek()
+        if operator in ("=", "!="):
+            take()
+            rhs = take()
+            if rhs is None:
+                return False
+            if rhs in ("y", "m"):
+                lhs_value = token in enabled
+                rhs_value = rhs == "y"
+            elif rhs == "n":
+                lhs_value = token in enabled
+                rhs_value = False
+            else:
+                lhs_value = token in enabled
+                rhs_value = rhs in enabled
+            return (lhs_value == rhs_value) if operator == "=" else (lhs_value != rhs_value)
+        return token in enabled
+
+    try:
+        result = parse_or()
+    except (IndexError, ValueError):
+        return False
+    return result and index[0] == len(tokens)
+
+
+def default_is_enabled(stmt, enabled):
+    """Return True if a Kconfig default/def_bool statement resolves to y."""
+    match = re.match(r"^\s*(?:default|def_bool|def_tristate)\s+(\S+)(?:\s+if\s+(.+))?$", stmt)
+    if not match:
+        return False
+    value, condition = match.group(1), match.group(2)
+    if condition and not eval_kconfig_expr(condition, enabled):
+        return False
+    if value in ("y", "m"):
+        return True
+    if value == "n":
+        return False
+    return eval_kconfig_expr(value, enabled)
+
+
+def x86_64_reachable_kconfig(rel):
+    """True for generic Kconfig files and x86-specific Kconfig files."""
+    if rel.startswith("arch/"):
+        return rel.startswith("arch/x86/") or rel == "arch/Kconfig"
+    return True
+
+
 def build_kconfig_index(root):
-    """Find `config SYMBOL` blocks in all Kconfig files of the tree."""
+    """Parse `config`/`menuconfig` blocks and `select` statements in Kconfig files."""
     definitions = collections.defaultdict(list)
-    selected_by = collections.defaultdict(list)
-    select_re = re.compile(r"^\s*select\s+([A-Z0-9_]+)\b")
+    select_records = []
+    select_re = re.compile(r"^\s*select\s+([A-Z0-9_]+)\b(?:\s+if\s+(.+?))?\s*(?:#.*)?$")
+    depends_re = re.compile(r"^\s*depends\s+on\s+(.+?)\s*(?:#.*)?$")
+    default_re = re.compile(r"^\s*(?:default|def_bool|def_tristate)\b")
+    if_re = re.compile(r"^(\s*)if\s+(.+?)\s*(?:#.*)?$")
+    endif_re = re.compile(r"^\s*endif\b")
     for dirpath, dirnames, filenames in os.walk(str(root)):
         dirnames[:] = [d for d in dirnames if d not in ("Documentation", ".git")]
         for filename in filenames:
@@ -470,28 +602,105 @@ def build_kconfig_index(root):
                 lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
+            if_stack = []
+            current = None
             for index, line in enumerate(lines, 1):
-                sel = select_re.match(line)
-                if sel:
-                    selected_by[sel.group(1)].append("%s:%d" % (rel, index))
-                match = KCONFIG_DEF_RE.match(line)
-                if not match:
+                if_match = if_re.match(line)
+                if if_match:
+                    if_stack.append((len(if_match.group(1)), if_match.group(2)))
                     continue
-                symbol = match.group(2)
-                indent = len(match.group(1))
-                end = index + 1
-                defaults = []
-                while end <= len(lines):
-                    body = lines[end - 1]
-                    if KCONFIG_END_RE.match(body) and len(body) - len(body.lstrip()) <= indent:
-                        break
-                    if re.match(r"^\s*(?:default|def_bool|def_tristate|select)\b", body):
-                        defaults.append((end, body.strip()))
-                    end += 1
-                definitions[symbol].append({
-                    "file": rel, "line": index, "end": end - 1, "defaults": defaults,
-                })
-    return definitions, selected_by
+                if endif_re.match(line):
+                    if if_stack:
+                        if_stack.pop()
+                    continue
+                enclosing = [expr for _indent, expr in if_stack]
+                def_match = KCONFIG_DEF_RE.match(line)
+                if def_match:
+                    current = {
+                        "symbol": def_match.group(2),
+                        "file": rel,
+                        "line": index,
+                        "indent": len(def_match.group(1)),
+                        "depends": [],
+                        "if_conds": enclosing,
+                        "defaults": [],
+                    }
+                    definitions[current["symbol"]].append(current)
+                    continue
+                if current is not None and KCONFIG_END_RE.match(line) and \
+                        len(line) - len(line.lstrip()) <= current["indent"]:
+                    current["end"] = index - 1
+                    current = None
+                    continue
+                if current is None:
+                    continue
+                dep_match = depends_re.match(line)
+                if dep_match:
+                    current["depends"].append(dep_match.group(1))
+                elif default_re.match(line):
+                    current["defaults"].append((index, line.strip()))
+                else:
+                    sel_match = select_re.match(line)
+                    if sel_match:
+                        select_records.append({
+                            "target": sel_match.group(1),
+                            "file": rel,
+                            "line": index,
+                            "owner": current["symbol"],
+                            "depends": list(current["depends"]),
+                            "if_conds": list(current["if_conds"]),
+                            "select_if": sel_match.group(2),
+                        })
+            if current is not None:
+                current["end"] = len(lines)
+    for blocks in definitions.values():
+        for block in blocks:
+            block.setdefault("end", block["line"])
+    return definitions, select_records
+
+
+def resolve_x86_64_selectors(defconfig, definitions, select_records):
+    """Return (enabled_symbols, x86_64_reachable_selectors) for the 7.4 baseline.
+
+    Fixed-point evaluation starts from explicit x86_64_defconfig =y symbols and
+    the x86_64 architecture identity, then applies `default y` and `select`
+    statements only in x86_64-reachable Kconfig blocks whose dependencies hold.
+    """
+    enabled = {sym for sym, (state, _line) in defconfig.items() if state == "y"}
+    enabled.update({"X86_64", "X86", "64BIT"})
+    x86_blocks = [b for blocks in definitions.values() for b in blocks
+                  if x86_64_reachable_kconfig(b["file"])]
+    for _pass in range(12):
+        before = len(enabled)
+        for block in x86_blocks:
+            conds = block["if_conds"] + block["depends"]
+            if not all(eval_kconfig_expr(cond, enabled) for cond in conds):
+                continue
+            symbol = block["symbol"]
+            if symbol in enabled:
+                continue
+            if any(default_is_enabled(stmt, enabled) for _ln, stmt in block["defaults"]):
+                enabled.add(symbol)
+        for record in select_records:
+            if not x86_64_reachable_kconfig(record["file"]):
+                continue
+            if record["owner"] not in enabled:
+                continue
+            conds = record["if_conds"] + record["depends"] + [record["select_if"]]
+            if all(eval_kconfig_expr(cond, enabled) for cond in conds):
+                enabled.add(record["target"])
+        if len(enabled) == before:
+            break
+    selectors = collections.defaultdict(list)
+    for record in select_records:
+        if not x86_64_reachable_kconfig(record["file"]):
+            continue
+        if record["owner"] not in enabled:
+            continue
+        conds = record["if_conds"] + record["depends"] + [record["select_if"]]
+        if all(eval_kconfig_expr(cond, enabled) for cond in conds):
+            selectors[record["target"]].append("%s:%d" % (record["file"], record["line"]))
+    return enabled, selectors
 
 
 def config_state_from_context(text_after, in_table):
@@ -516,7 +725,7 @@ def config_state_from_context(text_after, in_table):
     return None
 
 
-def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
+def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors):
     """Step 3: CONFIG_* defconfig/Kconfig audit plus CONFIG_MAP review."""
     result = {
         "total_tokens": 0,
@@ -528,6 +737,7 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
         "resolved_state_clarifications": 0,
         "defconfig_line_mismatches": 0,
         "kconfig_line_mismatches": 0,
+        "unresolved_shortcuts": 0,
         "per_chapter": {},
         "config_map": [],
     }
@@ -536,6 +746,7 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
         chapter = {
             "tokens": 0, "state_mismatches": [], "resolved_state_clarifications": [],
             "defconfig_line_mismatches": [], "kconfig_line_mismatches": [],
+            "unresolved_shortcuts": [],
         }
         for line_no, line in enumerate(text.splitlines(), 1):
             in_table = line.lstrip().startswith("|")
@@ -567,10 +778,10 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
                 row = "%s:%d %s" % (name, line_no, "CONFIG_" + symbol)
                 if stated:
                     result["state_claims"] += 1
+                    # Normalize "=n" and "absent" to the same off state.
+                    stated_norm = "absent" if stated == "=n" else stated
                     expected = "absent" if actual_state == "n" else "=" + actual_state
-                    if expected == "=absent":
-                        expected = "absent"
-                    if stated in ("=y", "=m", "=n") and stated != expected:
+                    if stated_norm in ("=y", "=m", "absent") and stated_norm != expected:
                         chapter["state_mismatches"].append(
                             "%s stated=%s actual_defconfig=%s" % (row, stated, expected))
                         result["state_mismatches"] += 1
@@ -585,9 +796,9 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
                             re.search(r"\bdefault\s+y\b|\bdef_bool\s+y\b", stmt)
                             for definition in defs for _ln, stmt in definition["defaults"]
                         )
-                        selectors = selected_by.get(symbol, [])
+                        selectors = x86_selectors.get(symbol, [])
                         if has_default_y or selectors:
-                            reason = "default y" if has_default_y else "select at " + ", ".join(selectors[:2])
+                            reason = "default y" if has_default_y else "x86_64-reachable select at " + ", ".join(selectors[:2])
                             chapter["resolved_state_clarifications"].append(
                                 "%s stated=enabled (resolved via Kconfig %s; "
                                 "no explicit defconfig line)" % (row, reason))
@@ -625,6 +836,10 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
                         sentence_last_path = full_cite.group(1)
                     spec = full_cite.group(2) if full_cite else short_cite.group(1)
                     if not cite_path:
+                        if short_cite:
+                            chapter["unresolved_shortcuts"].append(
+                                "%s:%d %s" % (name, line_no, cite))
+                            result["unresolved_shortcuts"] += 1
                         continue
                     pos = s0 + cite_match.start()
                     first, last = parse_line_spec(spec)
@@ -638,9 +853,11 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
                 if cited_def_lines:
                     _dist, first, last, cite = min(cited_def_lines, key=lambda x: x[0])
                     def_lines = cache.lines(DEFCONFIG_REL) or []
+                    symbol_re = re.compile(
+                        r"(?<![A-Z0-9_])CONFIG_" + re.escape(symbol) + r"(?![A-Z0-9_])")
                     mentions_symbol = False
                     for n in range(first, last + 1):
-                        if 1 <= n <= len(def_lines) and ("CONFIG_" + symbol) in def_lines[n - 1]:
+                        if 1 <= n <= len(def_lines) and symbol_re.search(def_lines[n - 1]):
                             mentions_symbol = True
                             break
                     if not mentions_symbol:
@@ -839,8 +1056,32 @@ def audit_semantic_diff(chapters, cache74, cache618, baseline, diff_rq_path, kco
     }
 
 
+def check_absence(kind, target, needle, extra=""):
+    """Verify a negative claim about the 7.4 tree; return (ok, description)."""
+    if kind == "no_dir":
+        return not (KERNEL_74 / target).is_dir(), "no directory %s" % target
+    if kind == "no_file":
+        return not (KERNEL_74 / target).is_file(), "no file %s" % target
+    if kind in ("no_text", "no_text_in_range"):
+        lines = FileCache(KERNEL_74).lines(target)
+        if lines is None:
+            return False, "missing file %s for absence check" % target
+        if kind == "no_text_in_range":
+            start_s, _, end_s = needle.partition(":")
+            start, end = int(start_s), int(end_s)
+            text = "\n".join(lines[start - 1:end])
+            regex_text = extra
+            description = "no /%s/ in %s:%d-%d" % (regex_text, target, start, end)
+        else:
+            text = "\n".join(lines)
+            regex_text = needle
+            description = "no /%s/ in %s" % (regex_text, target)
+        return re.search(regex_text, text, re.MULTILINE | re.IGNORECASE) is None, description
+    return False, "unknown absence check kind %s" % kind
+
+
 def verify_characteristics():
-    """Machine-check the evidence lines of every design section 4 characteristic."""
+    """Machine-check the positive evidence lines and negative absence claims."""
     cache = FileCache(KERNEL_74)
     results = []
     for item in CHARACTERISTICS:
@@ -854,7 +1095,16 @@ def verify_characteristics():
             checked.append((rel, line_no, needle, ok))
             if not ok:
                 invalid.append("%s:%d '%s'" % (rel, line_no, needle))
-        results.append(dict(item, evidence_checked=checked, evidence_invalid=invalid))
+        absence_checked = []
+        for check in item.get("absence_checks", []):
+            kind, target, needle = check[0], check[1], check[2]
+            extra = check[3] if len(check) > 3 else ""
+            ok, description = check_absence(kind, target, needle, extra)
+            absence_checked.append((description, ok))
+            if not ok:
+                invalid.append("ABSENCE FAILED: " + description)
+        results.append(dict(item, evidence_checked=checked, absence_checked=absence_checked,
+                            evidence_invalid=invalid))
     return results
 
 
@@ -895,23 +1145,27 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
         citations["total_citations"], citations["full_citations"], citations["shortcut_citations"],
         citations["missing_paths"], citations["out_of_range"], citations["symbol_mismatches"],
         citations["strict_sentence_symbol_mismatches"], citations["unresolved_shortcuts"]))
-    add("| Step 3 CONFIG_* audit | %d tokens (%d distinct symbols), %d state claims, %d state mismatches, %d resolved-state clarifications, %d defconfig line mismatches, %d Kconfig line mismatches |" % (
+    absence_total = sum(len(c.get("absence_checked", [])) for c in characteristics)
+    absence_failed = sum(1 for c in characteristics for _d, ok in c.get("absence_checked", []) if not ok)
+    add("| Step 3 CONFIG_* audit | %d tokens (%d distinct symbols), %d state claims, %d state mismatches, %d resolved-state clarifications (x86_64-reachable), %d defconfig line mismatches, %d Kconfig line mismatches, %d unresolved `:line` shortcuts |" % (
         configs["total_tokens"], configs["distinct_symbols"], configs["state_claims"],
         configs["state_mismatches"], configs["resolved_state_clarifications"],
-        configs["defconfig_line_mismatches"], configs["kconfig_line_mismatches"]))
+        configs["defconfig_line_mismatches"], configs["kconfig_line_mismatches"],
+        configs["unresolved_shortcuts"]))
     add("| Step 4 semantic diff map | %d cited kernel files (%d changed, %d removed, %d new, %d unchanged); `diff -rq` recorded %d differences |" % (
         semantic["cited_files_total"], semantic["cited_changed"], semantic["cited_removed"],
         semantic["cited_new"], semantic["cited_unchanged"], semantic["diff_rq_total"]))
-    add("| Design section 4 verification | %d items checked; %d fully verified, %d verified with correction, %d with dropped sub-item |" % (
+    add("| Design section 4 verification | %d items checked; %d fully verified, %d verified with correction, %d with dropped sub-item; %d machine-checked absence assertions (%d failed) |" % (
         len(characteristics),
         sum(1 for c in characteristics if c["status"] == "VERIFIED"),
         sum(1 for c in characteristics if "CORRECT" in c["status"]),
-        sum(1 for c in characteristics if "DROP" in c["status"])))
+        sum(1 for c in characteristics if "DROP" in c["status"]),
+        absence_total, absence_failed))
     add("")
     add("Method notes:")
     add("")
     add("1. Step 2 checks every backticked `path:line` token and resolves `:NNN` shortcuts against the most recent full path on the same line. A citation's expected symbol is the backticked `struct X` or `func()` closest to it in the surrounding sentence; its identifier must appear on the cited line or within +/-5 lines of it in the 7.4 tree. Strict sentence-level checking of every backticked symbol in the sentence is also counted, but the nearest-symbol list is the primary actionable repair list. When a definition can be located within +/-400 lines in the same 7.4 file, the suggested replacement line is appended.")
-    add("2. Step 3 records the explicit state of every `CONFIG_*` symbol in `arch/x86/configs/x86_64_defconfig` (`=y`, `=m`, or absent/`=n`), locates every `config`/`menuconfig SYMBOL` block in 7.4 Kconfig files, and compares these against each chapter's stated state and cited defconfig/Kconfig line numbers. Conditional phrasing ('when CONFIG_X is enabled', 'with CONFIG_X disabled') and table cells describing resolved build state ('enabled by select; absent as an explicit defconfig line') are not treated as defconfig state claims. A prose claim of 'enabled' with no explicit defconfig line is accepted when the Kconfig block has `default y` or the symbol is selected by another Kconfig symbol; otherwise it is reported with its Kconfig default snippets so downstream implementers can distinguish genuine errors from expressions like `default !EXPERT`, `default RANDOMIZE_BASE`, string defaults, or choice defaults. All 7.4 defconfig entries are explicit `=y` (no `=m`, no `# ... is not set` lines).")
+    add("2. Step 3 records the explicit state of every `CONFIG_*` symbol in `arch/x86/configs/x86_64_defconfig` (`=y`, `=m`, or absent/`=n`), locates every `config`/`menuconfig SYMBOL` block in 7.4 Kconfig files, and compares these against each chapter's stated state and cited defconfig/Kconfig line numbers. Conditional phrasing ('when CONFIG_X is enabled', 'with CONFIG_X disabled') and table cells describing resolved build state ('enabled by select; absent as an explicit defconfig line') are not treated as defconfig state claims. A prose claim of 'enabled' with no explicit defconfig line is accepted when the Kconfig block has `default y` or the symbol is selected by an x86_64-reachable Kconfig block whose dependencies are satisfied in a fixed-point evaluation of the 7.4 x86_64 configuration (arch-specific selectors for other architectures are excluded); otherwise it is reported with its Kconfig default snippets so downstream implementers can distinguish genuine errors from expressions like `default !EXPERT`, `default RANDOMIZE_BASE`, string defaults, or choice defaults. All 7.4 defconfig entries are explicit `=y` (no `=m`, no `# ... is not set` lines).")
     add("3. Step 4 compares the 6.18 and 7.4 contents of every cited kernel file (plus bare backticked kernel paths) and maps the differences to the citing chapters. Removed symbols are the exact unresolved-symbol list from the Step 1 validator run; candidate 7.4 names are prefix/token-overlap suggestions that downstream implementers must still verify in context.")
     add("")
     add("## Step 1: Exact validator baseline against 7.4")
@@ -974,10 +1228,11 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
             add("")
     add("## Step 3: `CONFIG_*` defconfig/Kconfig audit")
     add("")
-    add("Totals: %d backticked CONFIG tokens (%d distinct symbols), %d state claims, %d state mismatches, %d resolved-state clarifications, %d defconfig line mismatches, %d Kconfig line mismatches." % (
+    add("Totals: %d backticked CONFIG tokens (%d distinct symbols), %d state claims, %d state mismatches, %d resolved-state clarifications (x86_64-reachable), %d defconfig line mismatches, %d Kconfig line mismatches, %d unresolved `:line` shortcuts." % (
         configs["total_tokens"], configs["distinct_symbols"], configs["state_claims"],
         configs["state_mismatches"], configs["resolved_state_clarifications"],
-        configs["defconfig_line_mismatches"], configs["kconfig_line_mismatches"]))
+        configs["defconfig_line_mismatches"], configs["kconfig_line_mismatches"],
+        configs["unresolved_shortcuts"]))
     add("")
     add("### Step 3.1: `CONFIG_MAP` defaults review (`validate.py`)")
     add("")
@@ -998,7 +1253,8 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
     for name, _text in chapters:
         ch = configs["per_chapter"][name]
         total = (len(ch["state_mismatches"]) + len(ch["resolved_state_clarifications"])
-                 + len(ch["defconfig_line_mismatches"]) + len(ch["kconfig_line_mismatches"]))
+                 + len(ch["defconfig_line_mismatches"]) + len(ch["kconfig_line_mismatches"])
+                 + len(ch["unresolved_shortcuts"]))
         add("### %s (%d CONFIG issues)" % (name, total))
         add("")
         if ch["state_mismatches"]:
@@ -1013,8 +1269,12 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
             add("**Cited Kconfig line mismatches (%d):**" % len(ch["kconfig_line_mismatches"]))
             add("")
             add(md_list(ch["kconfig_line_mismatches"]))
+        if ch["unresolved_shortcuts"]:
+            add("**Unresolved `:line` shortcuts (%d; no full path on the same line):**" % len(ch["unresolved_shortcuts"]))
+            add("")
+            add(md_list(ch["unresolved_shortcuts"]))
         if ch["resolved_state_clarifications"]:
-            add("**Resolved-state clarifications (%d; Kconfig default y, no defconfig line):**" % len(ch["resolved_state_clarifications"]))
+            add("**Resolved-state clarifications (%d; x86_64-reachable Kconfig default y/select, no defconfig line):**" % len(ch["resolved_state_clarifications"]))
             add("")
             add(md_list(ch["resolved_state_clarifications"]))
         if not total:
@@ -1082,6 +1342,10 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
         add("- Owning chapters: %s" % item["chapters"])
         add("- Status: **%s**" % item["status"])
         add("- 7.4 evidence: %s" % ", ".join("`%s:%d`" % (rel, ln) for rel, ln, _needle, ok in item["evidence_checked"] if ok))
+        if item.get("absence_checked"):
+            add("- Machine-checked absence assertions: %s" % "; ".join(
+                "`%s` (%s)" % (desc, "PASS" if ok else "FAIL")
+                for desc, ok in item["absence_checked"]))
         if item["evidence_invalid"]:
             add("- INVALID evidence (needs repair): %s" % ", ".join(item["evidence_invalid"]))
         if item["note"]:
@@ -1098,7 +1362,8 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
         sem = semantic["per_chapter"].get(name, {})
         c_count = len(cc["missing_paths"]) + len(cc["out_of_range"]) + len(cc["symbol_mismatches"]) + len(cc["unresolved_shortcuts"])
         k_count = (len(ci["state_mismatches"]) + len(ci["resolved_state_clarifications"])
-                   + len(ci["defconfig_line_mismatches"]) + len(ci["kconfig_line_mismatches"]))
+                   + len(ci["defconfig_line_mismatches"]) + len(ci["kconfig_line_mismatches"])
+                   + len(ci["unresolved_shortcuts"]))
         s_count = (len(sem.get("changed_cited_files", [])) + len(sem.get("removed_cited_files", []))
                    + len(sem.get("new_cited_files", [])))
         add("| %s | %d / %d | %d | %d | %d |" % (
@@ -1121,8 +1386,9 @@ def main(argv=None):
     baseline = parse_baseline()
     citations = audit_citations(chapters, cache74)
     defconfig = build_defconfig_index(cache74)
-    kconfigs, selected_by = build_kconfig_index(KERNEL_74)
-    configs = audit_config(chapters, cache74, defconfig, kconfigs, selected_by)
+    kconfigs, select_records = build_kconfig_index(KERNEL_74)
+    _enabled_74, x86_selectors = resolve_x86_64_selectors(defconfig, kconfigs, select_records)
+    configs = audit_config(chapters, cache74, defconfig, kconfigs, x86_selectors)
     semantic = audit_semantic_diff(chapters, cache74, cache618, baseline,
                                    args.diff_rq, kconfigs)
     characteristics = verify_characteristics()
@@ -1148,16 +1414,18 @@ def main(argv=None):
         citations["total_citations"], citations["missing_paths"], citations["out_of_range"],
         citations["symbol_mismatches"], citations["strict_sentence_symbol_mismatches"],
         citations["unresolved_shortcuts"]))
-    print("configs: tokens=%d state_mismatch=%d clarified=%d defconfig_line=%d kconfig_line=%d" % (
+    print("configs: tokens=%d state_mismatch=%d clarified=%d defconfig_line=%d kconfig_line=%d unresolved_shortcuts=%d" % (
         configs["total_tokens"], configs["state_mismatches"],
         configs["resolved_state_clarifications"], configs["defconfig_line_mismatches"],
-        configs["kconfig_line_mismatches"]))
+        configs["kconfig_line_mismatches"], configs["unresolved_shortcuts"]))
     print("semantic: cited=%d changed=%d removed=%d new=%d diff_rq=%d" % (
         semantic["cited_files_total"], semantic["cited_changed"], semantic["cited_removed"],
         semantic["cited_new"], semantic["diff_rq_total"]))
     bad_evidence = [(c["id"], c["evidence_invalid"]) for c in characteristics if c["evidence_invalid"]]
-    print("characteristics: %d items, invalid_evidence=%d %s" % (
-        len(characteristics), len(bad_evidence), bad_evidence))
+    print("characteristics: %d items, absence_assertions=%d, invalid_evidence=%d %s" % (
+        len(characteristics),
+        sum(len(c.get("absence_checked", [])) for c in characteristics),
+        len(bad_evidence), bad_evidence))
     print("report: %s" % args.report)
     return 0
 
