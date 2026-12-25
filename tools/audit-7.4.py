@@ -561,18 +561,28 @@ def eval_kconfig_expr(expr, enabled):
 
 
 def default_is_enabled(stmt, enabled):
-    """Return True if a Kconfig default/def_bool statement resolves to y."""
-    match = re.match(r"^\s*(?:default|def_bool|def_tristate)\s+(\S+)(?:\s+if\s+(.+))?$", stmt)
+    """Return True if a Kconfig default/def_bool statement resolves to y.
+
+    Supports full boolean expressions such as `def_bool ARM64 || X86 || S390`
+    and `default !ARCH_OPTIONAL_KERNEL_RWX || ARCH_OPTIONAL_KERNEL_RWX_DEFAULT`
+    as well as an optional trailing `if <condition>`.
+    """
+    body = re.sub(r"\s*(?:#.*)?$", "", stmt.strip())
+    match = re.match(r"^(?:default|def_bool|def_tristate)\s+(.+)$", body)
     if not match:
         return False
-    value, condition = match.group(1), match.group(2)
+    expression = match.group(1).strip()
+    condition = None
+    parts = re.split(r"\s+if\s+", expression, maxsplit=1)
+    if len(parts) == 2:
+        expression, condition = parts[0].strip(), parts[1].strip()
     if condition and not eval_kconfig_expr(condition, enabled):
         return False
-    if value in ("y", "m"):
+    if expression in ("y", "m"):
         return True
-    if value == "n":
+    if expression == "n":
         return False
-    return eval_kconfig_expr(value, enabled)
+    return eval_kconfig_expr(expression, enabled)
 
 
 def x86_64_reachable_kconfig(rel):
@@ -589,8 +599,9 @@ def build_kconfig_index(root):
     select_re = re.compile(r"^\s*select\s+([A-Z0-9_]+)\b(?:\s+if\s+(.+?))?\s*(?:#.*)?$")
     depends_re = re.compile(r"^\s*depends\s+on\s+(.+?)\s*(?:#.*)?$")
     default_re = re.compile(r"^\s*(?:default|def_bool|def_tristate)\b")
-    if_re = re.compile(r"^(\s*)if\s+(.+?)\s*(?:#.*)?$")
-    endif_re = re.compile(r"^\s*endif\b")
+    help_re = re.compile(r"^(\s*)(?:help|---help---)\s*(?:#.*)?$")
+    if_re = re.compile(r"^if\s+(.+?)\s*(?:#.*)?$")
+    endif_re = re.compile(r"^endif\b")
     for dirpath, dirnames, filenames in os.walk(str(root)):
         dirnames[:] = [d for d in dirnames if d not in ("Documentation", ".git")]
         for filename in filenames:
@@ -604,18 +615,39 @@ def build_kconfig_index(root):
                 continue
             if_stack = []
             current = None
+            in_help = False
+            help_indent = 0
+            continued = False
             for index, line in enumerate(lines, 1):
-                if_match = if_re.match(line)
-                if if_match:
-                    if_stack.append((len(if_match.group(1)), if_match.group(2)))
-                    continue
-                if endif_re.match(line):
-                    if if_stack:
-                        if_stack.pop()
-                    continue
+                indent = len(line) - len(line.lstrip())
+                was_continued = continued
+                continued = line.rstrip().endswith("\\")
+                if in_help:
+                    if line.strip() and indent <= help_indent:
+                        in_help = False
+                    else:
+                        continue
+                if not was_continued and not in_help:
+                    help_match = help_re.match(line)
+                    if help_match and current is not None:
+                        in_help = True
+                        help_indent = len(help_match.group(1))
+                        continue
+                    # Real `if`/`endif` directives sit at column 0; help prose
+                    # and wrapped `select ... if` lines are indented.
+                    if_match = if_re.match(line)
+                    if if_match:
+                        if_stack.append((indent, if_match.group(1)))
+                        continue
+                    if endif_re.match(line):
+                        if if_stack:
+                            if_stack.pop()
+                        continue
                 enclosing = [expr for _indent, expr in if_stack]
                 def_match = KCONFIG_DEF_RE.match(line)
                 if def_match:
+                    if current is not None:
+                        current["end"] = index - 1
                     current = {
                         "symbol": def_match.group(2),
                         "file": rel,
@@ -725,7 +757,7 @@ def config_state_from_context(text_after, in_table):
     return None
 
 
-def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors):
+def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors, enabled_74):
     """Step 3: CONFIG_* defconfig/Kconfig audit plus CONFIG_MAP review."""
     result = {
         "total_tokens": 0,
@@ -792,13 +824,10 @@ def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors):
                         result["state_mismatches"] += 1
                     elif stated == "enabled" and actual_state == "n":
                         defs = kconfigs.get(symbol, [])
-                        has_default_y = any(
-                            re.search(r"\bdefault\s+y\b|\bdef_bool\s+y\b", stmt)
-                            for definition in defs for _ln, stmt in definition["defaults"]
-                        )
                         selectors = x86_selectors.get(symbol, [])
-                        if has_default_y or selectors:
-                            reason = "default y" if has_default_y else "x86_64-reachable select at " + ", ".join(selectors[:2])
+                        if symbol in enabled_74:
+                            reason = ("x86_64-reachable select at " + ", ".join(selectors[:2])
+                                      if selectors else "x86_64-resolved Kconfig default")
                             chapter["resolved_state_clarifications"].append(
                                 "%s stated=enabled (resolved via Kconfig %s; "
                                 "no explicit defconfig line)" % (row, reason))
@@ -807,8 +836,8 @@ def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors):
                             snippets = sorted({stmt for d in defs for _ln, stmt in d["defaults"]})[:3]
                             hint = ("; Kconfig defaults: " + "; ".join(snippets)) if snippets else ""
                             chapter["state_mismatches"].append(
-                                "%s stated=enabled actual_defconfig=absent and no "
-                                "default y/select chain detected%s" % (row, hint))
+                                "%s stated=enabled actual_defconfig=absent and not "
+                                "enabled in x86_64 Kconfig resolution%s" % (row, hint))
                             result["state_mismatches"] += 1
                     elif stated == "enabled" and actual_state in ("y", "m"):
                         pass
@@ -1165,7 +1194,7 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
     add("Method notes:")
     add("")
     add("1. Step 2 checks every backticked `path:line` token and resolves `:NNN` shortcuts against the most recent full path on the same line. A citation's expected symbol is the backticked `struct X` or `func()` closest to it in the surrounding sentence; its identifier must appear on the cited line or within +/-5 lines of it in the 7.4 tree. Strict sentence-level checking of every backticked symbol in the sentence is also counted, but the nearest-symbol list is the primary actionable repair list. When a definition can be located within +/-400 lines in the same 7.4 file, the suggested replacement line is appended.")
-    add("2. Step 3 records the explicit state of every `CONFIG_*` symbol in `arch/x86/configs/x86_64_defconfig` (`=y`, `=m`, or absent/`=n`), locates every `config`/`menuconfig SYMBOL` block in 7.4 Kconfig files, and compares these against each chapter's stated state and cited defconfig/Kconfig line numbers. Conditional phrasing ('when CONFIG_X is enabled', 'with CONFIG_X disabled') and table cells describing resolved build state ('enabled by select; absent as an explicit defconfig line') are not treated as defconfig state claims. A prose claim of 'enabled' with no explicit defconfig line is accepted when the Kconfig block has `default y` or the symbol is selected by an x86_64-reachable Kconfig block whose dependencies are satisfied in a fixed-point evaluation of the 7.4 x86_64 configuration (arch-specific selectors for other architectures are excluded); otherwise it is reported with its Kconfig default snippets so downstream implementers can distinguish genuine errors from expressions like `default !EXPERT`, `default RANDOMIZE_BASE`, string defaults, or choice defaults. All 7.4 defconfig entries are explicit `=y` (no `=m`, no `# ... is not set` lines).")
+    add("2. Step 3 records the explicit state of every `CONFIG_*` symbol in `arch/x86/configs/x86_64_defconfig` (`=y`, `=m`, or absent/`=n`), locates every `config`/`menuconfig SYMBOL` block in 7.4 Kconfig files, and compares these against each chapter's stated state and cited defconfig/Kconfig line numbers. Conditional phrasing ('when CONFIG_X is enabled', 'with CONFIG_X disabled') and table cells describing resolved build state ('enabled by select; absent as an explicit defconfig line') are not treated as defconfig state claims. A prose claim of 'enabled' with no explicit defconfig line is accepted when the symbol is enabled in the fixed-point evaluation of the 7.4 x86_64 Kconfig configuration (full boolean `default`/`def_bool` expressions and `select` chains from x86_64-reachable blocks whose dependencies hold; arch-specific selectors for other architectures and indented `help` prose are excluded); otherwise it is reported with its Kconfig default snippets so downstream implementers can distinguish genuine errors from compiler-dependent or string-default expressions. All 7.4 defconfig entries are explicit `=y` (no `=m`, no `# ... is not set` lines).")
     add("3. Step 4 compares the 6.18 and 7.4 contents of every cited kernel file (plus bare backticked kernel paths) and maps the differences to the citing chapters. Removed symbols are the exact unresolved-symbol list from the Step 1 validator run; candidate 7.4 names are prefix/token-overlap suggestions that downstream implementers must still verify in context.")
     add("")
     add("## Step 1: Exact validator baseline against 7.4")
@@ -1387,8 +1416,8 @@ def main(argv=None):
     citations = audit_citations(chapters, cache74)
     defconfig = build_defconfig_index(cache74)
     kconfigs, select_records = build_kconfig_index(KERNEL_74)
-    _enabled_74, x86_selectors = resolve_x86_64_selectors(defconfig, kconfigs, select_records)
-    configs = audit_config(chapters, cache74, defconfig, kconfigs, x86_selectors)
+    enabled_74, x86_selectors = resolve_x86_64_selectors(defconfig, kconfigs, select_records)
+    configs = audit_config(chapters, cache74, defconfig, kconfigs, x86_selectors, enabled_74)
     semantic = audit_semantic_diff(chapters, cache74, cache618, baseline,
                                    args.diff_rq, kconfigs)
     characteristics = verify_characteristics()
