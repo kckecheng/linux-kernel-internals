@@ -82,10 +82,14 @@ The generic spinlock type is `spinlock_t`, defined in `include/linux/spinlock_ty
 context_lock_struct(spinlock) {
 	union {
 		struct raw_spinlock rlock;
+
+#ifdef CONFIG_DEBUG_LOCK_ALLOC
+# define LOCK_PADSIZE (offsetof(struct raw_spinlock, dep_map))
 		struct {
 			u8 __padding[LOCK_PADSIZE];
 			struct lockdep_map dep_map;
 		};
+#endif
 	};
 };
 typedef struct spinlock spinlock_t;
@@ -133,12 +137,23 @@ Mutexes are initialized by `mutex_init()`, which calls `__mutex_init()` with a s
 ```c
 context_lock_struct(rw_semaphore) {
 	atomic_long_t count;
+	/*
+	 * Write owner or one of the read owners as well flags regarding
+	 * the current state of the rwsem. Can be used as a speculative
+	 * check to see if the write owner is running on the cpu.
+	 */
 	atomic_long_t owner;
-	struct optimistic_spin_queue osq;
+#ifdef CONFIG_RWSEM_SPIN_ON_OWNER
+	struct optimistic_spin_queue osq; /* spinner MCS lock */
+#endif
 	raw_spinlock_t wait_lock;
 	struct rwsem_waiter *first_waiter __guarded_by(&wait_lock);
+#ifdef CONFIG_DEBUG_RWSEMS
 	void *magic;
-	struct lockdep_map dep_map;
+#endif
+#ifdef CONFIG_DEBUG_LOCK_ALLOC
+	struct lockdep_map	dep_map;
+#endif
 };
 ```
 
@@ -241,7 +256,7 @@ The cost is that the writer must maintain two copies and the protected state mus
 
 There is also a reader/writer spinlock, `rwlock_t`, declared in `include/linux/rwlock.h`. It allows multiple concurrent readers and one exclusive writer, and like `spinlock_t` it does not sleep. Its read and write acquisition macros are `read_lock()` and `write_lock()`, with the usual `irqsave` and `bh` variants. The implementation is architecture-specific on x86-64 because the queued rwlock must encode reader and writer state in a single word without losing either group of waiters.
 
-The kernel generally prefers `struct rw_semaphore` over `rwlock_t`, and the reason is the real-time split. Under `CONFIG_PREEMPT_RT`, `spinlock_t` and `rwlock_t` both become preemptible priority-inheritance locks, while `raw_spinlock_t` remains a true spinning lock. That transformation is why the kernel distinguishes the two types even in a build where they behave identically: source code that might need to be correct under real-time must choose the right one. Since `CONFIG_PREEMPT_RT` is not set in the reference build, the distinction is invisible at runtime but visible in the type definitions at `include/linux/spinlock_types.h:17-29` and in the use of `struct raw_spinlock` for the low-level scheduler and interrupt paths.
+The kernel generally prefers `struct rw_semaphore` over `rwlock_t`, and the reason is the real-time split. Under `CONFIG_PREEMPT_RT`, `spinlock_t` and `rwlock_t` both become preemptible priority-inheritance locks, while `raw_spinlock_t` remains a true spinning lock. That transformation is why the kernel distinguishes the two types even in a build where they behave identically: source code that might need to be correct under real-time must choose the right one. Since `CONFIG_PREEMPT_RT` is not set in the reference build, the distinction is invisible at runtime but visible in the type definitions at `include/linux/spinlock_types.h:17-30` and in the use of `struct raw_spinlock` for the low-level scheduler and interrupt paths.
 
 ### 12.3.7 Atomic read-modify-write and compare-and-exchange
 
