@@ -591,6 +591,7 @@ def audit_config(chapters, cache, defconfig, kconfigs, selected_by):
                             chapter["resolved_state_clarifications"].append(
                                 "%s stated=enabled (resolved via Kconfig %s; "
                                 "no explicit defconfig line)" % (row, reason))
+                            result["resolved_state_clarifications"] += 1
                         else:
                             snippets = sorted({stmt for d in defs for _ln, stmt in d["defaults"]})[:3]
                             hint = ("; Kconfig defaults: " + "; ".join(snippets)) if snippets else ""
