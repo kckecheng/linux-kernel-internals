@@ -54,7 +54,7 @@ bun run build.mjs --root <书稿根目录> [选项]
 
 ```bash
 cd tools/pdf
-python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-root ../../linux-6.18
+python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-root ../../linux-7.4
 bun run build.mjs --root ../../linux-kernel-internals
 ```
 

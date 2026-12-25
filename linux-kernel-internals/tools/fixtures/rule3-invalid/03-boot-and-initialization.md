@@ -1,6 +1,6 @@
 # Fixture: consumer chapter missing its owner links
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 3.1 Consumer without links
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validator for the Linux 6.18 internals book.
+"""Validator for the Linux kernel internals book.
 
 Usage:
     python tools/validate.py <chapter.md>
@@ -19,6 +19,8 @@ from pathlib import Path
 # Set by main() from --kernel-root or the KERNEL_ROOT environment variable.
 # None means the source checks (path existence, symbol index) are skipped.
 KERNEL_ROOT = None
+# Set by main() from --no-cache; when True, the on-disk symbol cache is bypassed.
+USE_CACHE = True
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_ROOT = SCRIPT_DIR.parent
@@ -54,12 +56,22 @@ def stamp_line():
     return "Validated against: %s" % load_book_meta()["covers"]
 
 
+def durability_label():
+    """Return the bold 'Since X.Y:' label derived from tools/book.json covers."""
+    match = re.search(r"Linux\s+(\d+\.\d+)", load_book_meta()["covers"])
+    if match is None:
+        raise ValueError(
+            "%s: cannot derive durability label from 'covers'" % BOOK_META_PATH.name
+        )
+    return "**Since %s:**" % match.group(1)
+
+
 WORD_MIN = 10000
 WORD_MAX = 15000
 TOTAL_MIN = 300000
 TOTAL_MAX = 600000
 
-# Chapters that must carry a "> **Since 6.18:**" blockquote paragraph.
+# Chapters that must carry a "> **Since X.Y:**" blockquote paragraph.
 DURABILITY_NUMBERS = {4, 5, 16, 22, 28, 31}
 DURABILITY_PREFIXES = {"04", "05", "16", "22", "28", "31"}
 
@@ -102,7 +114,7 @@ FORBIDDEN_RES = [
 ]
 
 # Only these literal obsolete mechanisms are gated.  "tasklet" is deliberately
-# NOT gated: tasklets are live in 6.18.
+# NOT gated: tasklets are live in the baseline kernel.
 OBSOLETE_RES = [
     re.compile(r"\bexecution\s+domains\b", re.IGNORECASE),
     re.compile(r"\bO\s*\(\s*1\s*\)\s+scheduler\b", re.IGNORECASE),
@@ -122,9 +134,10 @@ OBSOLETE_RES = [
 # workspace wording, or repository-internal tooling files.
 LEAK_RES = [
     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"),
-    re.compile(r"(?<![A-Za-z0-9-])linux-6\.18\b|linux-kernel-internals-6\.18", re.IGNORECASE),
+    re.compile(r"(?<![A-Za-z0-9-])linux-\d+\.\d+\b|linux-kernel-internals-\d+\.\d+", re.IGNORECASE),
     re.compile(r"\blocal\b(?:\s+\S+){0,4}\s+tree\b", re.IGNORECASE),
     re.compile(r"\bworkspace\b", re.IGNORECASE),
+    re.compile(r"6\.18"),
 ]
 CHAPTER_LEAK_RES = [
     re.compile(r"chapters\.json|concepts\.json|book\.json|validate\.py|check-mermaid\.mjs"),
@@ -189,6 +202,7 @@ def blockquote_spans(records):
     label starts a new paragraph.  The whole span is the exception unit.
     """
     spans = {"then": [], "since": []}
+    since_label = durability_label()
     i = 0
     while i < len(records):
         stripped = records[i][0].lstrip()
@@ -199,7 +213,7 @@ def blockquote_spans(records):
         kind = None
         if first.startswith("**Then and now:**"):
             kind = "then"
-        elif first.startswith("**Since 6.18:**"):
+        elif first.startswith(since_label):
             kind = "since"
         start = records[i][1]
         last = i
@@ -212,7 +226,7 @@ def blockquote_spans(records):
             # Only a blank '>' line or a new labelled note starts a new
             # paragraph.  A wrapped line beginning with other bold text (e.g.
             # '> **EEVDF** replaced CFS, and i386 is gone') stays in this span.
-            if not content or content.startswith(("**Then and now:**", "**Since 6.18:**")):
+            if not content or content.startswith(("**Then and now:**", since_label)):
                 break
             last = i
             i += 1
@@ -225,16 +239,37 @@ def inside(pos, spans):
     return any(start <= pos < end for start, end in spans)
 
 
-def get_symbol_index():
-    """Build a one-per-process index of 'struct NAME' and 'name()' tokens."""
-    global _SYMBOL_CACHE
-    if _SYMBOL_CACHE is not None:
-        return _SYMBOL_CACHE
+SYMBOL_CACHE_NAME = ".validate-symbol-cache.json"
+_MAKEFILE_VERSION_RE = re.compile(
+    r"^\s*(VERSION|PATCHLEVEL|SUBLEVEL)\s*=\s*(\S+)\s*(?:#.*)?$"
+)
+
+
+def _kernel_version(root):
+    """Return the (VERSION, PATCHLEVEL, SUBLEVEL) triple from <root>/Makefile."""
+    makefile = root / "Makefile"
+    if not makefile.is_file():
+        return None
+    try:
+        values = {}
+        for line in makefile.read_text(encoding="utf-8", errors="replace").splitlines():
+            match = _MAKEFILE_VERSION_RE.match(line)
+            if match:
+                values[match.group(1)] = match.group(2)
+    except OSError:
+        return None
+    if all(key in values for key in ("VERSION", "PATCHLEVEL", "SUBLEVEL")):
+        return (values["VERSION"], values["PATCHLEVEL"], values["SUBLEVEL"])
+    return None
+
+
+def _scan_symbol_index(root):
+    """Walk the kernel tree and collect 'struct NAME' and 'name()' tokens."""
     structs = set()
     funcs = set()
     struct_re = re.compile(rb"\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)")
     func_re = re.compile(rb"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-    for dirpath, _dirnames, filenames in os.walk(str(KERNEL_ROOT)):
+    for dirpath, _dirnames, filenames in os.walk(str(root)):
         for name in filenames:
             if not name.endswith((".c", ".h", ".S")):
                 continue
@@ -246,7 +281,52 @@ def get_symbol_index():
                 continue
             structs.update(match.group(1) for match in struct_re.finditer(data))
             funcs.update(match.group(1) for match in func_re.finditer(data))
+    return structs, funcs
+
+
+def get_symbol_index():
+    """Return a cached (structs, funcs) index for the current kernel root.
+
+    The on-disk cache lives inside the kernel tree (never the book directory)
+    and is keyed by the resolved root plus the Makefile version triple.
+    """
+    global _SYMBOL_CACHE
+    if _SYMBOL_CACHE is not None:
+        return _SYMBOL_CACHE
+
+    root = KERNEL_ROOT.resolve()
+    cache_key = json.dumps([str(root), _kernel_version(root)])
+    cache_path = root / SYMBOL_CACHE_NAME
+
+    if USE_CACHE and cache_path.is_file():
+        try:
+            with cache_path.open("r", encoding="utf-8") as handle:
+                cached = json.load(handle)
+            if (isinstance(cached, dict)
+                    and cached.get("key") == cache_key
+                    and isinstance(cached.get("structs"), list)
+                    and isinstance(cached.get("funcs"), list)):
+                _SYMBOL_CACHE = (
+                    {name.encode("ascii") for name in cached["structs"]},
+                    {name.encode("ascii") for name in cached["funcs"]},
+                )
+                return _SYMBOL_CACHE
+        except (OSError, UnicodeError, ValueError):
+            pass
+
+    structs, funcs = _scan_symbol_index(root)
     _SYMBOL_CACHE = (structs, funcs)
+    if USE_CACHE:
+        try:
+            payload = {
+                "key": cache_key,
+                "structs": sorted(name.decode("ascii") for name in structs),
+                "funcs": sorted(name.decode("ascii") for name in funcs),
+            }
+            with cache_path.open("w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+        except OSError:
+            pass
     return _SYMBOL_CACHE
 
 
@@ -541,7 +621,7 @@ def validate_chapter(path, manifest, fixture=False):
     if not fixture:
         chapter = next((entry for entry in manifest if entry["file"] == path.name), None)
         if needs_durability(chapter) and not spans["since"]:
-            reasons.append("durability: missing '> **Since 6.18:**' blockquote paragraph")
+            reasons.append("durability: missing '> %s' blockquote paragraph" % durability_label())
 
     reasons.extend(check_concept_spine(text, path, load_concepts(), manifest))
 
@@ -680,7 +760,7 @@ def run_all(manifest, check_mermaid=False):
 
 
 def main(argv=None):
-    global KERNEL_ROOT
+    global KERNEL_ROOT, USE_CACHE
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture", metavar="FILE", help="validate a fixture (words/durability relaxed)")
@@ -688,14 +768,18 @@ def main(argv=None):
     parser.add_argument("--mermaid", action="store_true",
                         help="also parse every ```mermaid fence with the real Mermaid parser "
                              "(requires bun or node plus the PDF tool's dependencies)")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="ignore and do not write the on-disk symbol-index cache")
     parser.add_argument("--kernel-root", metavar="DIR",
-                        help="Linux 6.18.x source tree for path and symbol checks "
+                        help="Linux source tree for path and symbol checks "
                              "(env KERNEL_ROOT); omitted skips those checks")
     parser.add_argument("chapter", nargs="?", help="chapter file to validate")
     args = parser.parse_args(argv)
+    USE_CACHE = not args.no_cache
 
     try:
         load_book_meta()
+        durability_label()
     except ValueError as exc:
         print_fail("book.json", [str(exc)])
         return 1

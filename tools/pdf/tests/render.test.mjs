@@ -137,10 +137,10 @@ test('matchHeadingAnchors 按 slug 精确匹配而非位置', () => {
 });
 
 test('renderBook 在封面输出 Covers 基线行且不再输出日期占位符', () => {
-  const withCovers = { ...config, covers: 'Linux 6.18.x (x86_64)' };
+  const withCovers = { ...config, covers: 'Linux 7.4 (x86_64)' };
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, withCovers, anchorMap, read);
-  expect(html).toContain('<p class="book-covers">Covers Linux 6.18.x (x86_64)</p>');
+  expect(html).toContain('<p class="book-covers">Covers Linux 7.4 (x86_64)</p>');
   expect(html).not.toContain('日期');
 });
 

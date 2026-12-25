@@ -1,6 +1,6 @@
 # Fixture: owner chapter carrying its own concept anchor
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 6.1 Owner with its own anchor
 

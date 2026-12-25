@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
  * @property {string} outPath 输出 PDF 路径
  * @property {string} title 书名
  * @property {string|null} subtitle 副标题
- * @property {string|null} covers 封面基线行取值（如 Linux 6.18.x (x86_64)）
+ * @property {string|null} covers 封面基线行取值（如 Linux 7.4 (x86_64)）
  * @property {number} tocDepth 目录层级（固定为 2）
  * @property {boolean} headed 是否使用有头浏览器调试
  */
