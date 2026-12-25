@@ -2,13 +2,13 @@
 
 This chapter follows a shared data item from the moment two execution contexts contend for it through the choice of primitive, the ordering rules that make the access correct, and — when the readers are allowed to run without locking — the grace period that makes reclamation safe. This chapter owns invariant C6, ordering rules for concurrent access to shared state, and links to the owners of the other invariants it consumes: C3 in [Chapter 5, Scheduling](05-scheduling.md) and C5 in [Chapter 10, Interrupts and exceptions](10-interrupts-and-exceptions.md).
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 12.1 The three sources of concurrency
 
 A kernel is a concurrent program in which the concurrency is not optional. Multiple processors execute kernel code at the same time, a task can be preempted in the middle of a critical section, and an interrupt can arrive between any two instructions. Each of those facts creates a different failure mode, and the kernel's synchronization subsystem is the collection of mechanisms that make those failures tractable without making the kernel unusably slow.
 
-> **Concept owner (C6):** When several contexts touch shared state, the operating system must supply ordering rules that make the outcome predictable; locks, atomics, and memory barriers are the means by which those rules are stated and enforced. The 6.18 primitives below implement this invariant.
+> **Concept owner (C6):** When several contexts touch shared state, the operating system must supply ordering rules that make the outcome predictable; locks, atomics, and memory barriers are the means by which those rules are stated and enforced. The 7.4 primitives below implement this invariant.
 
 The first source is **SMP**. On a machine with more than one CPU, two threads can execute the same function on the same data at the same instant. A plain C read-modify-write such as `counter++` compiles to a load, an add, and a store; two processors can both load the same value and both store the same result, losing an update. The x86-64 cache-coherence protocol guarantees that each processor eventually sees the other's writes, but it does not make the three-instruction sequence atomic. The fix is either a lock that serializes the sequence or an atomic instruction that performs it in one indivisible step.
 
@@ -164,7 +164,7 @@ The atomic API lives in `include/linux/atomic/atomic-instrumented.h`. The relaxe
 
 ### 12.2.6 `struct rcu_head`, `struct rcu_data`, `struct rcu_node`, and `struct rcu_state`
 
-RCU's callback bookkeeping begins with `struct rcu_head`. In 6.18 this is not a distinct structure: `include/linux/types.h:245` defines `rcu_head` as an alias for `struct callback_head`, which has exactly two fields, `next` and `func`. A caller embeds a `struct rcu_head` in the object to be reclaimed and passes it to `call_rcu()` with a callback function.
+RCU's callback bookkeeping begins with `struct rcu_head`. In 7.4 this is not a distinct structure: `include/linux/types.h:245` defines `rcu_head` as an alias for `struct callback_head`, which has exactly two fields, `next` and `func`. A caller embeds a `struct rcu_head` in the object to be reclaimed and passes it to `call_rcu()` with a callback function.
 
 Per-CPU state is held in `struct rcu_data`, defined at `kernel/rcu/tree.h:189`. Its fields fall into seven groups. The quiescent-state group holds `gp_seq`, `gp_seq_needed`, `cpu_no_qs`, `core_needs_qs`, and `mynode`, the pointer to this CPU's leaf in the hierarchy. The batch group holds `cblist`, a `struct rcu_segcblist` that partitions callbacks by the grace period they await, together with `n_cbs_invoked` and `blimit`. The dynticks group holds `watching_snap`, `rcu_need_heavy_qs`, and `rcu_urgent_qs`, which track whether the CPU is in a quiescent state. The remaining groups cover barriers, callback offloading under `CONFIG_RCU_NOCB_CPU`, priority boosting, and stall diagnostics. `rcu_data` is a percpu variable, so `rcu_core()` obtains its pointer with `raw_cpu_ptr(&rcu_data)`.
 

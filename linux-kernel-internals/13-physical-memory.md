@@ -2,7 +2,7 @@
 
 This chapter follows a physical page frame from the moment firmware hands its address range to the kernel, through boot-time reservation and the buddy allocator's free lists, to the point where it is packaged as a folio and handed to a higher-level consumer. This chapter implements its own material and consumes C4 via [Chapter 15, Process address space](15-process-address-space.md) and C6 via [Chapter 12, Synchronization](12-synchronization.md).
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 13.1 The gap between address space and addressable RAM
 
@@ -35,7 +35,7 @@ The layers form a funnel. memblock operates before the page allocator is initial
 
 Reclaim and swap, owned by [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md), are invoked by the page allocator when watermarks are breached, but the reclaim algorithm itself is not repeated here. Likewise, memory-policy decisions about which node a task should prefer belong to [Chapter 17, NUMA and memory policy](17-numa-and-memory-policy.md); this chapter describes the node data structures those decisions operate on, not the policy. The locking primitives used by the allocator are owned by [Chapter 12, Synchronization](12-synchronization.md), and the DMA mapping layer that consumes CMA buffers is owned by [Chapter 25, IOMMU and DMA](25-iommu-and-dma.md).
 
-> **Then and now:** The 2.6-era kernel booted with a simple bootmem allocator whose bitmap was handed to the buddy allocator at startup. The 6.18 kernel boots with memblock, which keeps arrays of memory and reserved regions, supports NUMA node assignment from the outset, and remains available for much longer during early initialisation before `memblock_discard()` releases its metadata. The conceptual split between an early allocator and a steady-state allocator is unchanged; the mechanism that implements it is not.
+> **Then and now:** The 2.6-era kernel booted with a simple bootmem allocator whose bitmap was handed to the buddy allocator at startup. The 7.4 kernel boots with memblock, which keeps arrays of memory and reserved regions, supports NUMA node assignment from the outset, and remains available for much longer during early initialisation before `memblock_discard()` releases its metadata. The conceptual split between an early allocator and a steady-state allocator is unchanged; the mechanism that implements it is not.
 
 ## 13.2 Describing physical memory: nodes, zones, and sections
 
@@ -330,7 +330,7 @@ The allocator itself still works in terms of pages and orders. A large folio is 
 
 The folio is the canonical unit passed between subsystems. Slab uses folios to obtain backing pages, as described in [Chapter 14, Slab and object allocators](14-slab-and-object-allocators.md). Fault handling and anonymous memory use folios throughout [Chapter 15, Process address space](15-process-address-space.md). The page cache stores folios in its xarrays, covered in [Chapter 19, Page cache and writeback](19-page-cache-and-writeback.md), and reclaim scans folios rather than pages, covered in [Chapter 16, Reclaim and swap](16-reclaim-and-swap.md). This chapter therefore defines the terminology but does not repeat those mechanisms.
 
-> **Then and now:** In the 2.6-era code, almost every interface took a `struct page *` and callers manually resolved compound heads before doing anything with a huge page. The 6.18 kernel makes `struct folio` the primary interface for these operations and keeps the union with `struct page` as a migration aid. New code should speak in folios; the page-based interfaces remain for historical callers and for the allocator's internal order arithmetic.
+> **Then and now:** In the 2.6-era code, almost every interface took a `struct page *` and callers manually resolved compound heads before doing anything with a huge page. The 7.4 kernel makes `struct folio` the primary interface for these operations and keeps the union with `struct page` as a migration aid. New code should speak in folios; the page-based interfaces remain for historical callers and for the allocator's internal order arithmetic.
 
 ## 13.7 Contiguous memory areas
 
@@ -459,9 +459,9 @@ Two consequences follow for a reader reproducing this chapter against the refere
 
 ## 13.13 Notes on change over time
 
-> **Then and now:** The old allocator exposed a single `free_area` array per zone with no migration-type partition, so an unmovable kernel allocation and a movable user allocation could land in the same pageblock and permanently pin it. The 6.18 allocator keeps `free_list[MIGRATE_TYPES]` in every `struct free_area`, labels pageblocks through `PB_migrate_*` bits, and uses fallback and stealing rules to trade a small amount of strictness for much better memory utilisation. The buddy arithmetic is the same; the fragmentation policy around it is not.
+> **Then and now:** The old allocator exposed a single `free_area` array per zone with no migration-type partition, so an unmovable kernel allocation and a movable user allocation could land in the same pageblock and permanently pin it. The 7.4 allocator keeps `free_list[MIGRATE_TYPES]` in every `struct free_area`, labels pageblocks through `PB_migrate_*` bits, and uses fallback and stealing rules to trade a small amount of strictness for much better memory utilisation. The buddy arithmetic is the same; the fragmentation policy around it is not.
 
-> **Then and now:** A high-order allocation in the old kernel could only trigger reclaim. The 6.18 slow path can trigger compaction as well, and the per-node `kcompactd` thread works in the background so that fragmentation is repaired before an allocation fails. This is why `struct zone` now carries cached scanner positions and deferral counters.
+> **Then and now:** A high-order allocation in the old kernel could only trigger reclaim. The 7.4 slow path can trigger compaction as well, and the per-node `kcompactd` thread works in the background so that fragmentation is repaired before an allocation fails. This is why `struct zone` now carries cached scanner positions and deferral counters.
 
 ## 13.14 Further reading
 

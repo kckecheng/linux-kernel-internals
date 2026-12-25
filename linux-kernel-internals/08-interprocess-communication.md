@@ -2,7 +2,7 @@
 
 This chapter follows the kernel objects behind byte streams, System V semaphore sets, shared memory segments and message queues, POSIX message queues, and the IPC namespaces that give each family its scope, from the syscall entry that names an object through the locks and reference counts that keep it alive to the teardown that finally releases it.
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 8.1 Crossing the address-space boundary
 
@@ -51,7 +51,7 @@ flowchart TB
 
 A pipe and a FIFO are the same kernel object seen through two entry paths: an anonymous pipe is created by `pipe()` and a FIFO is opened through a directory entry. Both converge on `struct pipe_inode_info`. System V mechanisms are three different object types that deliberately share `struct kern_ipc_perm`, the identifier allocator, permission checks, and the `ipcget()` dispatcher. POSIX message queues deliberately do *not* use that shared allocator: they are files in the `mqueue` filesystem, with descriptors and poll support, while still belonging to an IPC namespace.
 
-This distinction matters when reading syscall code. `semget()`, `shmget()`, and `msgget()` look unrelated from user space but enter the same `ipcget()` helper at `ipc/util.c:670`. `mq_open()` enters the virtual filesystem instead. Nothing in this chapter describes any of these families as obsolete: all are live, configured, and exercised in the 6.18 reference build.
+This distinction matters when reading syscall code. `semget()`, `shmget()`, and `msgget()` look unrelated from user space but enter the same `ipcget()` helper at `ipc/util.c:670`. `mq_open()` enters the virtual filesystem instead. Nothing in this chapter describes any of these families as obsolete: all are live, configured, and exercised in the 7.4 reference build.
 
 The choice between mechanisms is therefore a choice about semantics, not about age. A pipe is the right shape when order and streaming matter more than structure: the kernel does not preserve message boundaries and a reader may consume half of one write. A System V message queue preserves boundaries and types but requires cooperation on both sides to use the same key. A shared memory segment avoids copies entirely, at the price of requiring the participants to implement their own synchronization, usually with a semaphore set. A POSIX message queue adds priority ordering, descriptors, pollability, and asynchronous notification, at the price of a more elaborate inode-backed implementation. The IPC namespace is orthogonal to all four: it changes which objects the same identifiers and names resolve to, not how the objects behave internally.
 
@@ -107,7 +107,7 @@ Permissions are also namespace-relative. `ipcperms()` consults `ns->user_ns` whe
 
 For semaphores, `getnew` is `newary()`, `associate` is `security_sem_associate()`, and `more_checks` is `sem_more_checks()`. For messages, `getnew` is `newque()`, `associate` is `security_msg_queue_associate()`, and `more_checks` is absent. For shared memory, `getnew` is `newseg()`, `associate` is `security_shm_associate()`, and `more_checks` is `shm_more_checks()`, which verifies that an existing segment is at least as large as the requested size. The absence of a check is meaningful: a message queue has no size parameter at creation, while a shared memory segment and a semaphore set both do.
 
-A source-ruling correction belongs here. A reader looking for a common helper named `ipc_find_ops` will not find it in 6.18; no such symbol exists in the tree. The real common helper is `ipcget()` at `ipc/util.c:670`, and dispatch is through the `struct ipc_ops` table described above. Searching for the stale name produces no results and should not be used as a navigation anchor. The identifier layout constants are similarly easy to misread: `IPCMNI` at `ipc/util.h:32` is the default maximum index and `IPCMNI_EXTEND` at the next line is the extended one, but the active value is `ipc_mni`, which is a variable only when the System V sysctl option is enabled.
+A source-ruling correction belongs here. A reader looking for a common helper named `ipc_find_ops` will not find it in 7.4; no such symbol exists in the tree. The real common helper is `ipcget()` at `ipc/util.c:670`, and dispatch is through the `struct ipc_ops` table described above. Searching for the stale name produces no results and should not be used as a navigation anchor. The identifier layout constants are similarly easy to misread: `IPCMNI` at `ipc/util.h:32` is the default maximum index and `IPCMNI_EXTEND` at the next line is the extended one, but the active value is `ipc_mni`, which is a variable only when the System V sysctl option is enabled.
 
 ### 8.2.4 Pipes and FIFOs
 
@@ -338,7 +338,7 @@ A third boundary separates notification from data. A pipe can be polled and can 
 
 Finally, the observability surface is shared but not uniform. The System V families appear in `/proc/sysvipc` and answer `IPC_INFO` commands through family-specific `show` and `stat` helpers; POSIX queues appear as files in the mqueue filesystem. Both are read-only views of state already defined here, and neither defines a separate object model that another chapter might need to duplicate.
 
-> **Then and now:** Readers of 2.6-era System V IPC will remember identifier lookup through a growable pointer array that had to be reallocated as the table grew, with key lookup performed by scanning that array. 6.18 replaces both with the `struct idr` index `ipcs_idr` and the `struct rhashtable` index `key_ht` inside `struct ipc_ids`, initialized by `ipc_init_ids()` at `ipc/util.c:115`; the stale helper name `ipc_find_ops` does not exist in this tree, and the shared dispatcher is `ipcget()` at `ipc/util.c:670`.
+> **Then and now:** Readers of 2.6-era System V IPC will remember identifier lookup through a growable pointer array that had to be reallocated as the table grew, with key lookup performed by scanning that array. 7.4 replaces both with the `struct idr` index `ipcs_idr` and the `struct rhashtable` index `key_ht` inside `struct ipc_ids`, initialized by `ipc_init_ids()` at `ipc/util.c:115`; the stale helper name `ipc_find_ops` does not exist in this tree, and the shared dispatcher is `ipcget()` at `ipc/util.c:670`.
 
 ## 8.5 Configuration labels
 

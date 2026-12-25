@@ -2,7 +2,7 @@
 
 This chapter follows the x86-64 kernel from the moment firmware hands control to a boot loader through the first execution of a user-space program, establishing the canonical names — `startup_64()`, `start_kernel()`, `rest_init()`, and the initcall levels — that the rest of the book uses as anchors. This chapter implements its own material and consumes C1 via [Chapter 6, System calls and entry](06-system-calls-and-entry.md) and C2 via [Chapter 4, Processes and threads](04-processes-and-threads.md).
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 3.1 From firmware state to a deterministic boot
 
@@ -346,7 +346,7 @@ One practical consequence of that ownership rule is that this chapter does not e
 
 ## 3.10 Then and now
 
-> **Then and now:** Boot descriptions written for the 2.6 era usually began in 32-bit protected mode with PAE paging and an i386-oriented startup path, and they treated the initial RAM disk as a block device that had to be mounted before the real root could be found. Linux 6.18 on x86-64 enters through a 64-bit entry point with a four- or five-level table, uses an initramfs archive that is unpacked into a tmpfs-backed root, and reaches user space through `kernel_execve()` from PID 1. The old 32-bit entry material and the i386 execution environment are out of scope for this book; they appear here only to mark the boundary. The boot protocol itself remains the stable interface, and its current version is documented in `Documentation/arch/x86/boot.rst`.
+> **Then and now:** Boot descriptions written for the 2.6 era usually began in 32-bit protected mode with PAE paging and an i386-oriented startup path, and they treated the initial RAM disk as a block device that had to be mounted before the real root could be found. Linux 7.4 on x86-64 enters through a 64-bit entry point with a four- or five-level table, uses an initramfs archive that is unpacked into a tmpfs-backed root, and reaches user space through `kernel_execve()` from PID 1. The old 32-bit entry material and the i386 execution environment are out of scope for this book; they appear here only to mark the boundary. The boot protocol itself remains the stable interface, and its current version is documented in `Documentation/arch/x86/boot.rst`.
 
 ## 3.11 Configuration labels
 

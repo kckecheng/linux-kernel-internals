@@ -2,13 +2,13 @@
 
 This chapter follows the x86-64 kernel from the moment a process-creation request enters `kernel/fork.c` through the allocation of a PID, the construction of a thread group, and the eventual exit and reaping of a task, establishing the canonical names — `fork()`, `clone()`, `vfork()`, `copy_process()`, and `alloc_pid()` — that the rest of the book uses as anchors. This chapter owns invariant C2, the process as an address space plus execution contexts, and links to the owners of the other invariants it consumes: C1 in [Chapter 6, System calls and entry](06-system-calls-and-entry.md), C3 in [Chapter 5, Scheduling](05-scheduling.md), C4 in [Chapter 15, Process address space](15-process-address-space.md), C6 in [Chapter 12, Synchronization](12-synchronization.md), and C8 in [Chapter 26, Namespaces and cgroups](26-namespaces-and-cgroups.md).
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 4.1 Tasks, address spaces, and the process abstraction
 
 Almost everything the kernel does is done on behalf of a task. Scheduling, system calls, signal delivery, memory faults, file descriptors, and namespace isolation all acquire their meaning from the object that owns them: a `struct task_struct`. The boot chapter established that a valid task — the statically allocated `init_task` — exists before the first C function runs. This chapter explains how every other task comes into being, how tasks are grouped into processes and thread groups, how they are named with PIDs, and how they disappear again. The vocabulary introduced here is reused by every later chapter that touches execution, which is why the names are worth fixing precisely and once.
 
-> **Concept owner (C2):** At the operating-system level a process is a protected address space together with one or more execution contexts running inside it; threads share that address space but each carries its own register set and stack, which is what makes them independently schedulable while remaining a single memory-protection domain. The 6.18 task model below implements this invariant.
+> **Concept owner (C2):** At the operating-system level a process is a protected address space together with one or more execution contexts running inside it; threads share that address space but each carries its own register set and stack, which is what makes them independently schedulable while remaining a single memory-protection domain. The 7.4 task model below implements this invariant.
 
 The first idea to internalize is that Linux does not have two separate mechanisms called "process" and "thread." It has one mechanism, `struct task_struct`, and one creation path, `copy_process()`, parameterized by a set of clone flags. A thread is a task that shares certain resources with another task; a process is a task that does not. The distinction is expressed by which fields of the child are copied and which are shared, and by whether the child joins an existing thread group or becomes the leader of a new one. The kernel's own naming reflects this: the PID that identifies a thread is the `pid` field, while the PID that identifies the containing process is `tgid`, the thread-group ID. A single-threaded process has `pid == tgid`; a multithreaded process has several distinct `pid` values sharing one `tgid`.
 
@@ -46,7 +46,7 @@ A reader who wants the full field list should open `include/linux/sched.h` and r
 
 ### 4.2.2 `struct thread_info` on x86-64
 
-`struct thread_info` is defined at `arch/x86/include/asm/thread_info.h:62`. In 6.18 it is small:
+`struct thread_info` is defined at `arch/x86/include/asm/thread_info.h:62`. In 7.4 it is small:
 
 - `flags`, an `unsigned long` holding the low-level `TIF_*` flags such as `TIF_NEED_RESCHED`.
 - `syscall_work`, an `unsigned long` holding `SYSCALL_WORK_*` flags, which are the modern replacement for the older syscall-trace bits.
@@ -159,7 +159,7 @@ The clone flags are defined in `include/uapi/linux/sched.h`, and they are part o
 
 `CLONE_THREAD` at `include/uapi/linux/sched.h:19` is the flag that makes a new task a member of the caller's thread group. `CLONE_NEWNS` at line 20 creates a new mount namespace; `CLONE_NEWCGROUP`, `CLONE_NEWUTS`, `CLONE_NEWIPC`, `CLONE_NEWUSER`, `CLONE_NEWPID`, and `CLONE_NEWNET` at lines 28 through 33 create the corresponding namespaces; `CLONE_NEWTIME` at line 44 creates a time namespace. `CLONE_SYSVSEM` at line 21 shares the SysV semaphore undo list, `CLONE_SETTLS` at line 22 installs a new thread-local-storage base, `CLONE_PARENT_SETTID` at line 23 writes the child's TID into a parent-provided location, `CLONE_CHILD_CLEARTID` at line 24 clears a location when the child exits, and `CLONE_CHILD_SETTID` at line 27 writes the TID into the child's address space. `CLONE_IO` at line 34 shares the I/O context. `CLONE_CLEAR_SIGHAND` at line 37 resets all signal handlers to `SIG_DFL`, and `CLONE_INTO_CGROUP` at line 38 places the child directly into a specified cgroup.
 
-One flag is deliberately inert: `CLONE_DETACHED` at line 25 is documented as "Unused, ignored." It survives in the header because it was part of the historical ABI, and `copy_process()` explicitly rejects it when combined with `CLONE_PIDFD` so that the bit can potentially be reused later. A reader who finds old material describing detached threads should treat it as obsolete; the 6.18 source is authoritative.
+One flag is deliberately inert: `CLONE_DETACHED` at line 25 is documented as "Unused, ignored." It survives in the header because it was part of the historical ABI, and `copy_process()` explicitly rejects it when combined with `CLONE_PIDFD` so that the bit can potentially be reused later. A reader who finds old material describing detached threads should treat it as obsolete; the 7.4 source is authoritative.
 
 ### 4.3.2 Valid combinations and the decision flowchart
 
@@ -410,11 +410,11 @@ The canonical names introduced here are reused rather than redefined. When a lat
 
 ## 4.9 Then and now
 
-> **Then and now:** Descriptions written for the 2.6 era often stored a numeric `pid_t` in each task and found processes through a single global PID hash, then held a reference to the `struct task_struct` whenever a kernel object needed to name a process; a `CLONE_DETACHED` flag was also described as a live feature. Linux 6.18 instead uses reference-counted `struct pid` objects allocated from a slab cache with numbers managed by an IDR per PID namespace, records one `struct upid` per namespace level, and treats `CLONE_DETACHED` as unused and ignored. The `thread_info` structure also moved into `task_struct` on x86-64 rather than living at the bottom of the kernel stack. The old material is useful only for understanding why the current names exist; the 6.18 source is the authority for how creation and exit actually work.
+> **Then and now:** Descriptions written for the 2.6 era often stored a numeric `pid_t` in each task and found processes through a single global PID hash, then held a reference to the `struct task_struct` whenever a kernel object needed to name a process; a `CLONE_DETACHED` flag was also described as a live feature. Linux 7.4 instead uses reference-counted `struct pid` objects allocated from a slab cache with numbers managed by an IDR per PID namespace, records one `struct upid` per namespace level, and treats `CLONE_DETACHED` as unused and ignored. The `thread_info` structure also moved into `task_struct` on x86-64 rather than living at the bottom of the kernel stack. The old material is useful only for understanding why the current names exist; the 7.4 source is the authority for how creation and exit actually work.
 
-## 4.10 Since 6.18
+## 4.10 Since 7.4
 
-> **Since 6.18:** In 6.18, `struct pid` already carries pidfs state — an inode number, an RB-tree node, a stashed dentry, and attributes — and `CLONE_PIDFD` plus `clone3()` are the supported way for user space to hold a stable reference to a task or thread. This is an area that continues to change quickly; the description in this chapter reflects the 6.18 tree at `include/linux/pid.h` and `kernel/pid.c`, and readers working against a later kernel should re-check those files rather than assume later behavior matches.
+> **Since 7.4:** In 7.4, `struct pid` already carries pidfs state — an inode number, an RB-tree node, a stashed dentry, and attributes — and `CLONE_PIDFD` plus `clone3()` are the supported way for user space to hold a stable reference to a task or thread. This is an area that continues to change quickly; the description in this chapter reflects the 7.4 tree at `include/linux/pid.h` and `kernel/pid.c`, and readers working against a later kernel should re-check those files rather than assume later behavior matches.
 
 ## 4.11 Configuration labels
 

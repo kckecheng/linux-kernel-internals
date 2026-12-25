@@ -2,7 +2,7 @@
 
 This chapter follows one `execve()` from the syscall boundary through binary-format dispatch, ELF segment mapping, interpreter chaining, auxiliary-vector construction, credential commit, and the personality flags that shape the ABI a new program sees. This chapter implements its own material and consumes C2 via [Chapter 4, Processes and threads](04-processes-and-threads.md) and C4 via [Chapter 15, Process address space](15-process-address-space.md).
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 9.1 Turning an inert file into a live process
 
@@ -16,7 +16,7 @@ The second problem is **address-space replacement**. The calling thread already 
 
 > **Concept anchor (C4):** At the operating-system level, virtual memory gives each address space an authoritative description of which virtual intervals are valid and what they mean; hardware translation is only a lazily repaired projection of that description, so a valid address need not yet have a present page-table entry. The kernel must therefore build the new description before switching to it, and must never leave a thread running with a half-installed one. Exec does this by populating a fresh `struct mm_struct` with VMAs derived from the program headers while the old mapping is still installed, then switching at a single point inside `begin_new_exec()`. The interval model, VMA operations, page tables, and fault path that make the projection live are owned by [Chapter 15, Process address space](15-process-address-space.md); this chapter supplies only the arguments to those primitives.
 
-The third problem is **identity transition**. A program image may request a change of credentials through setuid or setgid bits, may request a different ABI through personality flags, may require a secure execution mode that disables core dumps or clears compatibility flags, and may need to signal to user space that the exec was privileged so that the dynamic loader can drop privileges correctly. All of this is computed in a `struct cred` staged inside the `struct linux_binprm`, committed at the same point the address space is switched, and published to user space through the auxiliary vector on the new initial stack. The `personality()` syscall at `kernel/exec_domain.c:38` is the user-visible knob for the ABI half of this transition, but in 6.18 it is a much smaller mechanism than its name suggests.
+The third problem is **identity transition**. A program image may request a change of credentials through setuid or setgid bits, may request a different ABI through personality flags, may require a secure execution mode that disables core dumps or clears compatibility flags, and may need to signal to user space that the exec was privileged so that the dynamic loader can drop privileges correctly. All of this is computed in a `struct cred` staged inside the `struct linux_binprm`, committed at the same point the address space is switched, and published to user space through the auxiliary vector on the new initial stack. The `personality()` syscall at `kernel/exec_domain.c:38` is the user-visible knob for the ABI half of this transition, but in 7.4 it is a much smaller mechanism than its name suggests.
 
 These three problems explain why exec is one of the most carefully ordered paths in the kernel. Nearly every step has a comment explaining why it must happen before or after some other step. The ordering is not incidental; it is the contract that keeps a partial failure from becoming a security exposure or an unkillable process.
 
@@ -138,7 +138,7 @@ The distinction between a personality type and a personality flag is important e
 
 `PER_CLEAR_ON_SETID` at `include/uapi/linux/personality.h:31` combines the four security-relevant flags that must be cleared when a setuid or setgid exec grants privileges: `READ_IMPLIES_EXEC`, `ADDR_NO_RANDOMIZE`, `ADDR_COMPAT_LAYOUT`, and `MMAP_PAGE_ZERO`. The macro `set_personality()` at `include/linux/personality.h:15` is a direct assignment to `current->personality`; the `personality()` accessor at `include/linux/personality.h:10` masks with `PER_MASK` to return only the low-byte selector.
 
-`task_struct.personality` is declared at `include/linux/sched.h:974` as `unsigned int`. It is inherited across `fork()` as part of the task structure and modified only by `personality()`, by the ELF loader, or by the `per_clear` operation during a privileged exec. There is no separate object representing an ABI domain in 6.18; the flags are bits in the task.
+`task_struct.personality` is declared at `include/linux/sched.h:974` as `unsigned int`. It is inherited across `fork()` as part of the task structure and modified only by `personality()`, by the ELF loader, or by the `per_clear` operation during a privileged exec. There is no separate object representing an ABI domain in 7.4; the flags are bits in the task.
 
 ### 9.2.7 Credentials, dumpability, and the staged identity
 
@@ -359,7 +359,7 @@ A third boundary separates the exec transaction from the lifetime of the resulti
 
 The exec path also interacts with restartable sequences through a small but necessary detail. `rseq_execve()` at `fs/exec.c:1759` resets the per-thread rseq state on success, while `rseq_set_notify_resume()` at `fs/exec.c:1778` schedules a reset on failure. The auxiliary vector entries `AT_RSEQ_FEATURE_SIZE` and `AT_RSEQ_ALIGN` added by `create_elf_tables()` tell the new program how much space the kernel expects for its rseq structure. This is a contract between exec and the userspace ABI, not a subsystem that exec implements.
 
-> **Then and now:** Readers of 2.6-era material will remember table-driven execution domains, each with its own kernel-entry and signal-mapping handlers selected by a personality value. That table-driven mechanism no longer exists in Linux 6.18. `kernel/exec_domain.c` is a 46-line stub: the `personality()` syscall at `kernel/exec_domain.c:38` just reads and writes `current->personality`, and the only `/proc/execdomains` output is the hard-coded Linux line at `kernel/exec_domain.c:26`. The compatibility flags that remain are plain bits in `task_struct.personality`, consumed directly by the loader and architecture code.
+> **Then and now:** Readers of 2.6-era material will remember table-driven execution domains, each with its own kernel-entry and signal-mapping handlers selected by a personality value. That table-driven mechanism no longer exists in Linux 7.4. `kernel/exec_domain.c` is a 46-line stub: the `personality()` syscall at `kernel/exec_domain.c:38` just reads and writes `current->personality`, and the only `/proc/execdomains` output is the hard-coded Linux line at `kernel/exec_domain.c:26`. The compatibility flags that remain are plain bits in `task_struct.personality`, consumed directly by the loader and architecture code.
 
 ## 9.5 Configuration labels
 

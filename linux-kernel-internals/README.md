@@ -2,13 +2,13 @@
 
 *A Source-Grounded Guide*
 
-Covers Linux 6.18.x (x86_64)
+Covers Linux 7.4 (x86_64)
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## Scope
 
-This book covers the Linux 6.18.x LTS kernel on the x86_64 architecture only. Descriptions, configuration defaults, source paths, and symbols are checked against the upstream Linux 6.18.x source tree. The original *Understanding the Linux Kernel* serves as a topic map only; the technical content here is written afresh against the 6.18.x sources.
+This book covers the Linux 7.4 kernel on the x86_64 architecture only. Descriptions, configuration defaults, source paths, and symbols are checked against the upstream Linux 7.4 source tree. The original *Understanding the Linux Kernel* serves as a topic map only; the technical content here is written afresh against the 7.4 sources.
 
 ## Contents
 
@@ -83,7 +83,7 @@ Run the whole-book validator from the book directory:
 python tools/validate.py --all
 ```
 
-Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 6.18.x tree — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
+Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 7.4 tree — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
 
 ```
 python tools/validate.py --all --kernel-root /path/to/linux

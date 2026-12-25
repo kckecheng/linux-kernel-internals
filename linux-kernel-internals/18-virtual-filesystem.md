@@ -1,14 +1,14 @@
 # Chapter 18: Virtual filesystem
 
-This chapter gives a source-verified, code-level account of the virtual filesystem (VFS) on x86-64 in Linux 6.18. It explains the object graph that connects a mounted filesystem to an open file descriptor, the caches that make repeated name resolution cheap, the new mount API that separates filesystem construction from mount installation, the pathname walker that turns a string into a `struct path`, idmapped mounts, and the locking layer that sits between `fcntl()`/`flock()` and filesystem-specific lock managers. The chapter deliberately stops before dirty-page writeback: ownership of `balance_dirty_pages()` and dirty folio flushing belongs to [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md). This chapter owns invariant C7, the file abstraction as named byte streams reconciling speed with persistence, and consumes no other conceptual-spine invariant whose owner is a separate chapter.
+This chapter gives a source-verified, code-level account of the virtual filesystem (VFS) on x86-64 in Linux 7.4. It explains the object graph that connects a mounted filesystem to an open file descriptor, the caches that make repeated name resolution cheap, the new mount API that separates filesystem construction from mount installation, the pathname walker that turns a string into a `struct path`, idmapped mounts, and the locking layer that sits between `fcntl()`/`flock()` and filesystem-specific lock managers. The chapter deliberately stops before dirty-page writeback: ownership of `balance_dirty_pages()` and dirty folio flushing belongs to [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md). This chapter owns invariant C7, the file abstraction as named byte streams reconciling speed with persistence, and consumes no other conceptual-spine invariant whose owner is a separate chapter.
 
-Validated against: Linux 6.18.x (x86_64)
+Validated against: Linux 7.4 (x86_64)
 
 ## 18.1 One set of objects for many storage models
 
 A UNIX-like system wants a single namespace in which a regular file, a directory, a device node, a pipe, and a network filesystem all have names. It also wants system calls such as `open()`, `stat()`, `read()`, `mmap()`, and `fcntl()` to behave consistently even though the backing implementation may be a disk filesystem, a synthetic kernel filesystem, a network client, or a special-purpose in-memory tree. The VFS is the layer that makes this possible. It defines a small set of in-memory object types and operation tables, and it requires each filesystem to adapt its own representation to those types.
 
-> **Concept owner (C7):** At the operating-system level, the file abstraction turns devices and other backing stores into named byte streams addressed through one namespace and a consistent set of operations, while caching and writeback reconcile the speed of memory with the durability of persistent storage. The 6.18 VFS object graph, caches, pathname walker, mount API, and locking layer below implement the naming and object-model half of this invariant; its writeback half is covered in the page-cache and writeback chapter.
+> **Concept owner (C7):** At the operating-system level, the file abstraction turns devices and other backing stores into named byte streams addressed through one namespace and a consistent set of operations, while caching and writeback reconcile the speed of memory with the durability of persistent storage. The 7.4 VFS object graph, caches, pathname walker, mount API, and locking layer below implement the naming and object-model half of this invariant; its writeback half is covered in the page-cache and writeback chapter.
 
 The central object types are easy to name but subtle in their relationships. A `struct super_block` represents an instance of a mounted filesystem. A `struct inode` represents a filesystem object such as a file or directory. A `struct dentry` represents a name for an object in a directory hierarchy. A `struct vfsmount` carries the mount-visible view of a mounted tree, while the private `struct mount` links that view into a namespace. A `struct file` represents an open instance of a path, and a `struct path` is the pair of a dentry and the mount through which that dentry is reached.
 
@@ -34,7 +34,7 @@ The VFS also centralizes policy. Permission checks, path traversal rules, mount 
 
 ### 18.1.1 The reference build and the scope of this chapter
 
-The source of truth is the Linux 6.18 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build system anchors are explicit: `fs/Makefile:10-19` compiles `namei.o`, `dcache.o`, `inode.o`, `namespace.o`, `fsopen.o`, `fs_context.o`, and `mnt_idmapping.o` unconditionally as part of `obj-y`; `fs/Makefile:35` compiles `locks.o` only when `CONFIG_FILE_LOCKING` is enabled. `CONFIG_FILE_LOCKING` is defined at `fs/Kconfig:114-116` as a Boolean with `default y`, and it is not named in the defconfig, so its reference-build state is enabled by its Kconfig default.
+The source of truth is the Linux 7.4 source tree. The reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`, not a distribution configuration. The build system anchors are explicit: `fs/Makefile:10-19` compiles `namei.o`, `dcache.o`, `inode.o`, `namespace.o`, `fsopen.o`, `fs_context.o`, and `mnt_idmapping.o` unconditionally as part of `obj-y`; `fs/Makefile:35` compiles `locks.o` only when `CONFIG_FILE_LOCKING` is enabled. `CONFIG_FILE_LOCKING` is defined at `fs/Kconfig:114-116` as a Boolean with `default y`, and it is not named in the defconfig, so its reference-build state is enabled by its Kconfig default.
 
 This chapter uses only relative links to chapter files of this book, so the cross-references remain valid in the rendered book. It consumes the file-descriptor object model developed in [06-system-calls-and-entry.md](06-system-calls-and-entry.md): a successful `open()` ultimately installs a `struct file` in the caller’s descriptor table, and later `read()`, `write()`, `fcntl()`, and `close()` system calls act through that descriptor. It also consumes the address-space machinery introduced for process mappings in [15-process-address-space.md](15-process-address-space.md); a `struct file` carries `f_mapping`, which is an `struct address_space`, and that is the bridge by which `mmap()` reaches filesystem-backed pages. The full page-cache and writeback half of that bridge is covered in [19-page-cache-and-writeback.md](19-page-cache-and-writeback.md).
 
@@ -379,7 +379,7 @@ The descriptor must be a proc namespace file: `proc_ns_file()` is checked, then 
 
 ### 18.7.4 Configuration state in the reference build
 
-Idmapped-mount support is built as part of the generic VFS in Linux 6.18. A full-tree search of Kconfig, Makefiles, C sources, and headers finds no dedicated config option for it, and `fs/Makefile:18` compiles the idmapping support unconditionally. The correct description is therefore “compiled VFS support,” not “a config-gated feature.”
+Idmapped-mount support is built as part of the generic VFS in Linux 7.4. A full-tree search of Kconfig, Makefiles, C sources, and headers finds no dedicated config option for it, and `fs/Makefile:18` compiles the idmapping support unconditionally. The correct description is therefore “compiled VFS support,” not “a config-gated feature.”
 
 Creation still depends on obtaining a suitable user namespace file descriptor. `CONFIG_USER_NS` is defined at `init/Kconfig:1380-1382` as a Boolean with `default n`, is absent from `arch/x86/configs/x86_64_defconfig`, and has no selecting chain in the reference build. Its state is NOT SET. `CONFIG_NAMESPACES` is enabled by `default !EXPERT` because `EXPERT` is absent from the defconfig and `MULTIUSER` defaults to y, but that does not imply user namespaces. In the reference build, the VFS idmapping code is present, while the default-build creation path that needs a dedicated user namespace is unavailable because `CONFIG_USER_NS` is NOT SET. This distinction matters: source availability, syscall compilation, and runtime usability are three different questions.
 
@@ -449,7 +449,7 @@ The VFS presents operations, but concrete filesystems implement them. [21-filesy
 
 ### 18.9.5 A note on replaced mechanisms
 
-> **Then and now:** The original Linux 2.6 VFS already had superblocks, inodes, dentries, vfsmounts, and open files, but the way a filesystem was configured and mounted was much more monolithic. The split filesystem context API in 6.18 separates context creation, parameter parsing, superblock creation, detached mount creation, and installation into a namespace, replacing the old single-call parameter blob with explicit system calls and descriptor-backed intermediate objects. The core object names survived; the construction protocol did not.
+> **Then and now:** The original Linux 2.6 VFS already had superblocks, inodes, dentries, vfsmounts, and open files, but the way a filesystem was configured and mounted was much more monolithic. The split filesystem context API in 7.4 separates context creation, parameter parsing, superblock creation, detached mount creation, and installation into a namespace, replacing the old single-call parameter blob with explicit system calls and descriptor-backed intermediate objects. The core object names survived; the construction protocol did not.
 
 ## 18.10 Configuration summary
 
@@ -465,7 +465,7 @@ The following table states the configuration facts used in this chapter. All sta
 | `CONFIG_BTRFS_FS` | no defconfig line | absent | Mentioned only as an example filesystem whose driver is not enabled in the reference build. |
 | `CONFIG_OVERLAY_FS` | no defconfig line | absent | Mentioned only as an example filesystem whose driver is not enabled in the reference build. |
 
-Idmapped-mount object code is compiled unconditionally through `fs/Makefile`; the runtime requirement is the availability of a suitable user namespace descriptor. There is no dedicated config symbol for the feature in 6.18.
+Idmapped-mount object code is compiled unconditionally through `fs/Makefile`; the runtime requirement is the availability of a suitable user namespace descriptor. There is no dedicated config symbol for the feature in 7.4.
 
 ## 18.11 Further reading
 
