@@ -279,7 +279,7 @@ DMA adds a separate concern. Devices are not CPUs and do not participate in the 
 
 ### 12.3.11 percpu
 
-The cheapest synchronization is no sharing at all. A percpu variable has one instance per CPU, so a context running on a given CPU accesses only its own copy and needs no lock. Static declarations use `DEFINE_PER_CPU()` from `include/linux/percpu-defs.h:113`, with variants such as `DEFINE_PER_CPU_READ_MOSTLY()` for data that is written rarely. The type qualifier `__percpu` marks a pointer as referring to this address space rather than a normal address.
+The cheapest synchronization is no sharing at all. A percpu variable has one instance per CPU, so a context running on a given CPU accesses only its own copy and needs no lock. Static declarations use `DEFINE_PER_CPU()` from `include/linux/percpu-defs.h:108`, with variants such as `DEFINE_PER_CPU_READ_MOSTLY()` for data that is written rarely. The type qualifier `__percpu` marks a pointer as referring to this address space rather than a normal address.
 
 Access goes through `this_cpu_ptr()` for a pointer to the local instance and `this_cpu_read()`, `this_cpu_write()`, and `this_cpu_inc()` for direct operations. On x86-64 the percpu base is held in the `fs` or `gs` segment register, so a percpu access is a single segment-relative instruction rather than a table lookup. `get_cpu_ptr()` disables preemption before returning the pointer, which is required if the caller might be migrated to another CPU between obtaining the pointer and using it; `put_cpu_ptr()` re-enables preemption. `raw_cpu_ptr()` skips the preemption check and is used only where the caller has already established that migration cannot occur, as in `rcu_core()`.
 
