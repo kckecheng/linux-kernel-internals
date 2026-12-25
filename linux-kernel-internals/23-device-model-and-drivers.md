@@ -26,7 +26,15 @@ The non-interactions are worth stating explicitly. This chapter does not describ
 
 The source of truth is the Linux 7.4 source tree and the reference configuration is the upstream `arch/x86/configs/x86_64_defconfig`. The configuration facts that shape this chapter are fixed before any control flow is read.
 
-`CONFIG_PCI` is `=y` at `arch/x86/configs/x86_64_defconfig:124`. `CONFIG_PCIEPORTBUS` is `=y` at `arch/x86/configs/x86_64_defconfig:125`, and `CONFIG_HOTPLUG_PCI` is `=y` at `arch/x86/configs/x86_64_defconfig:126`. PCI is therefore an active enumeration path in the reference build, and PCI hotplug is compiled in. `CONFIG_DEVTMPFS` is `=y` at `arch/x86/configs/x86_64_defconfig:129` and `CONFIG_DEVTMPFS_MOUNT` is `=y` at `arch/x86/configs/x86_64_defconfig:130`, so device nodes are materialized automatically. `CONFIG_DEBUG_DEVRES` is `=y` at `arch/x86/configs/x86_64_defconfig:131` even though its Kconfig entry at `drivers/base/Kconfig:150-161` has no default of its own; the explicit defconfig line supplies it. `CONFIG_SYSFS` is enabled by `default y` at `fs/sysfs/Kconfig:2-5` and has no literal defconfig line. `CONFIG_ACPI` is enabled by `default y if X86` at `drivers/acpi/Kconfig:9-17`; again no literal defconfig line is required, and the correct statement is "enabled by X86 default," not "absent."
+`CONFIG_PCI` is `=y` at `arch/x86/configs/x86_64_defconfig:124`.
+`CONFIG_PCIEPORTBUS` is `=y` at `arch/x86/configs/x86_64_defconfig:125`.
+`CONFIG_HOTPLUG_PCI` is `=y` at `arch/x86/configs/x86_64_defconfig:126`.
+PCI is therefore an active enumeration path in the reference build, and PCI hotplug is compiled in.
+`CONFIG_DEVTMPFS` is `=y` at `arch/x86/configs/x86_64_defconfig:129`.
+`CONFIG_DEVTMPFS_MOUNT` is `=y` at `arch/x86/configs/x86_64_defconfig:130`, so device nodes are materialized automatically.
+`CONFIG_DEBUG_DEVRES` is `=y` at `arch/x86/configs/x86_64_defconfig:131` even though its Kconfig entry at `drivers/base/Kconfig:150-161` has no default of its own; the explicit defconfig line supplies it.
+`CONFIG_SYSFS` is enabled by `default y` at `fs/sysfs/Kconfig:2-5` and has no literal defconfig line.
+`CONFIG_ACPI` is enabled by `default y if X86` at `drivers/acpi/Kconfig:9-17`; again no literal defconfig line is required, and the correct statement is "enabled by X86 default," not "absent."
 
 `CONFIG_OF` is NOT SET. Its entry at `drivers/of/Kconfig:7-13` is defaultless, and no enabled select chain reaches it in the reference build. The x86 select sites are `X86_INTEL_CE` at `arch/x86/Kconfig:674`, which is an X86-32 option, and `OLPC` at `arch/x86/Kconfig:2997`; neither is selected here. Device-tree matching is still a fully implemented driver-core mechanism, and the `of_match_table` field exists unconditionally in `struct device_driver`, but in this build the OF match call compiles to the zero-returning inline stub. `CONFIG_DEBUG_DRIVER` is NOT SET; it is defaultless and depends on `DEBUG_KERNEL` at `drivers/base/Kconfig:139-149`, so the verbose driver-core logging it enables is not part of the reference behavior. There is no generic `CONFIG_HOTPLUG` symbol in 7.4, and device hotplug in this chapter is never attributed to one.
 
@@ -386,7 +394,7 @@ The table records the exact symbols and states used in this chapter. States comb
 |---|---|---|
 | `CONFIG_PCI` | `=y` | `arch/x86/configs/x86_64_defconfig:124`. PCI is an active enumeration path. |
 | `CONFIG_PCIEPORTBUS` | `=y` | `arch/x86/configs/x86_64_defconfig:125`. PCIe port services are compiled. |
-| `CONFIG_HOTPLUG_PCI` | `=y` | `arch/x86/configs/x86_64_defconfig:126`. PCI slot hotplug is compiled through this PCI-specific option; no generic `CONFIG_HOTPLUG` symbol exists in 7.4. |
+| `CONFIG_HOTPLUG_PCI` | `=y` | `arch/x86/configs/x86_64_defconfig:126`. PCI slot hotplug is compiled through this PCI-specific option; no generic hotplug symbol exists in 7.4. |
 | `CONFIG_DEVTMPFS` | `=y` | `arch/x86/configs/x86_64_defconfig:129`. Device nodes are created from `devt`. |
 | `CONFIG_DEVTMPFS_MOUNT` | `=y` | `arch/x86/configs/x86_64_defconfig:130`. `/dev` is mounted early. |
 | `CONFIG_DEBUG_DEVRES` | `=y` | `arch/x86/configs/x86_64_defconfig:131`; defaultless at `drivers/base/Kconfig:150-161`. The `devres.log` kernel parameter enables managed-resource logging. |
@@ -395,6 +403,8 @@ The table records the exact symbols and states used in this chapter. States comb
 | `CONFIG_OF` | NOT SET | Defaultless at `drivers/of/Kconfig:11-17`; no enabled x86_64 select chain. `of_match_table` exists but the match stub returns zero. |
 | `CONFIG_DEBUG_DRIVER` | NOT SET | Defaultless and `depends on DEBUG_KERNEL` at `drivers/base/Kconfig:139-149`. Verbose driver-core logging is inactive. |
 | `CONFIG_UEVENT_HELPER` | NOT SET | Defaultless bool at `drivers/base/Kconfig:7-8`, absent from defconfig. Uevents use netlink listeners, not a forked helper. |
+
+`CONFIG_HOTPLUG` itself is absent from 7.4; the PCI-specific `CONFIG_HOTPLUG_PCI` is the live option.
 
 Two traps are worth naming. A missing defconfig line does not imply a missing feature: `CONFIG_SYSFS` and `CONFIG_ACPI` are both enabled by Kconfig defaults. Conversely, a field can exist in a structure while its behavior is absent: `of_match_table` is always present in `struct device_driver`, but with `CONFIG_OF` NOT SET the `of_driver_match_device()` stub never matches. The correct description of this build is therefore "device-tree matching is a driver-core mechanism and an alternative platform description, not an active x86_64 defconfig enumeration path."
 
