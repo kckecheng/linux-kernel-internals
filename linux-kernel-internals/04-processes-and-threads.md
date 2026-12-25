@@ -368,7 +368,7 @@ The exit path can also be drawn as a sequence, which helps place the reaping ste
 flowchart TD
     A["Task calls do_exit or takes fatal signal"] --> B["synchronize_group_exit, PF_EXITING"]
     B --> C["atomic_dec_and_test on signal.live -> group_dead"]
-    C --> D["exit_mm, exit_files, exit_fs, exit_thread, cgroup_exit"]
+    C --> D["exit_mm, exit_files, exit_fs, exit_thread, cgroup_task_exit"]
     D --> E["exit_notify"]
     E --> F["forget_original_parent: find_child_reaper / find_new_reaper"]
     F --> G["exit_state = EXIT_ZOMBIE"]
