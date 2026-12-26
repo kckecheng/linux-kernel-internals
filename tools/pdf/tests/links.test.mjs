@@ -7,24 +7,24 @@ const map = new Map([
   ['02-second-chapter.md', 'ch02'],
 ]);
 
-test('rewriteLinks 改写文件链接与片段链接', () => {
+test('rewriteLinks rewrites file links and fragment links', () => {
   const md = 'See [Chapter 1](01-first-chapter.md) and [section](01-first-chapter.md#11-target-a-thing).\n';
   expect(rewriteLinks(md, '02-second-chapter.md', map))
     .toBe('See [Chapter 1](#ch01) and [section](#h-1-11-target-a-thing).\n');
 });
 
-test('rewriteLinks 对未知目标抛错并带行号', () => {
+test('rewriteLinks throws on an unknown target with a line number', () => {
   const md = 'Intro\n[bad](99-missing.md)\n';
   expect(() => rewriteLinks(md, '02-second-chapter.md', map))
     .toThrow(/02-second-chapter.md:2/);
 });
 
-test('rewriteLinks 保留非 .md 链接', () => {
+test('rewriteLinks preserves non-.md links', () => {
   const md = '[ext](https://example.com/x.md)\n';
   expect(rewriteLinks(md, '02-second-chapter.md', map)).toBe(md);
 });
 
-test('rewriteLinks 保留围栏代码块内的链接文本', () => {
+test('rewriteLinks preserves link text inside fenced code blocks', () => {
   const md = [
     '[ok](02-second-chapter.md)',
     '',
@@ -45,7 +45,7 @@ test('rewriteLinks 保留围栏代码块内的链接文本', () => {
   ].join('\n'));
 });
 
-test('rewriteLinks 保留行内代码跨度内的链接文本', () => {
+test('rewriteLinks preserves link text inside inline code spans', () => {
   const md = '真实 [ok](02-second-chapter.md)，示例 `[x](99-missing.md)` 与 ``[y](99-missing.md)`` 不改。\n';
   expect(rewriteLinks(md, '01-first-chapter.md', map)).toBe(
     '真实 [ok](#ch02)，示例 `[x](99-missing.md)` 与 ``[y](99-missing.md)`` 不改。\n',

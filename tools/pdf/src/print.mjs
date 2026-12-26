@@ -110,7 +110,7 @@ export async function printPdf(html, config, assetsDir) {
       headerTemplate: '<div></div>',
       footerTemplate:
         '<div style="width:100%;text-align:center;font-size:9px;color:#555;">'
-        + '第 <span class="pageNumber"></span> 页 / 共 <span class="totalPages"></span> 页</div>',
+        + 'Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
     });
   } finally {
     if (browser) await browser.close();

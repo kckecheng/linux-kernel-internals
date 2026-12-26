@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { loadConfig, loadManifest } from '../src/config.mjs';
 
-test('loadConfig 从参数解析根目录并推导默认路径', () => {
+test('loadConfig resolves root from arguments and derives default paths', () => {
   const cfg = loadConfig(['--root', 'tests/fixtures/mini-book', '--title', 'Mini Book']);
   expect(cfg.root).toBe('tests/fixtures/mini-book');
   expect(cfg.manifestPath).toBe('tests/fixtures/mini-book/tools/chapters.json');
@@ -9,23 +9,23 @@ test('loadConfig 从参数解析根目录并推导默认路径', () => {
   expect(cfg.headed).toBe(false);
 });
 
-test('loadConfig 接受 --headed 与 --out 覆盖', () => {
+test('loadConfig accepts --headed and --out overrides', () => {
   const cfg = loadConfig(['--root', '/tmp/x', '--headed', '--out', '/tmp/out.pdf']);
   expect(cfg.headed).toBe(true);
   expect(cfg.outPath).toBe('/tmp/out.pdf');
 });
 
-test('loadConfig 拒绝未知参数', () => {
+test('loadConfig rejects unknown arguments', () => {
   expect(() => loadConfig(['--bogus'])).toThrow(/未知参数/);
 });
 
-test('loadManifest 读取清单并保持顺序', () => {
+test('loadManifest reads the manifest and preserves order', () => {
   const chapters = loadManifest('tests/fixtures/mini-book/tools/chapters.json');
   expect(chapters.map(c => c.number)).toEqual([1, 2]);
   expect(chapters[0].part).toBe('I — Fixture');
 });
 
-test('loadManifest 传入 root 时按 root 解析章节文件（清单可位于任意目录）', () => {
+test('loadManifest resolves chapter files against root when root is passed', () => {
   // 清单在 <root> 根目录而非 <root>/tools 下；章节文件仍须相对 --root 解析。
   const manifest = 'tests/fixtures/mini-book/alt-manifest.json';
   const root = 'tests/fixtures/mini-book';
@@ -34,12 +34,12 @@ test('loadManifest 传入 root 时按 root 解析章节文件（清单可位于�
   expect(chapters.map(c => c.number)).toEqual([1, 2]);
 });
 
-test('loadManifest 不传 root 时仍从清单路径推导书稿根目录', () => {
+test('loadManifest derives the book root from the manifest path when root is omitted', () => {
   const chapters = loadManifest('tests/fixtures/mini-book/tools/chapters.json');
   expect(chapters.map(c => c.file)).toEqual(['01-first-chapter.md', '02-second-chapter.md']);
 });
 
-test('loadConfig 从 <root>/tools/book.json 读取书名、副标题与基线', () => {
+test('loadConfig reads title, subtitle and covers from <root>/tools/book.json', () => {
   const cfg = loadConfig(['--root', 'tests/fixtures/mini-book']);
   expect(cfg.title).toBe('Mini Book');
   expect(cfg.subtitle).toBe('A Fixture Guide');
@@ -47,7 +47,7 @@ test('loadConfig 从 <root>/tools/book.json 读取书名、副标题与基线', 
   expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Mini Book.pdf');
 });
 
-test('命令行参数优先于 book.json，未覆盖字段仍取 book.json', () => {
+test('CLI arguments take precedence over book.json while unspecified fields fall back to it', () => {
   const cfg = loadConfig(['--root', 'tests/fixtures/mini-book', '--title', 'Other', '--covers', 'Other Covers']);
   expect(cfg.title).toBe('Other');
   expect(cfg.covers).toBe('Other Covers');
@@ -55,7 +55,7 @@ test('命令行参数优先于 book.json，未覆盖字段仍取 book.json', () 
   expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Other.pdf');
 });
 
-test('没有 book.json 的书稿根目录退回旧默认值', () => {
+test('book root without book.json falls back to legacy defaults', () => {
   const cfg = loadConfig(['--root', 'no-such-book']);
   expect(cfg.title).toBe('no-such-book');
   expect(cfg.subtitle).toBe(null);
@@ -63,11 +63,11 @@ test('没有 book.json 的书稿根目录退回旧默认值', () => {
   expect(cfg.outPath).toBe('no-such-book/build/no-such-book.pdf');
 });
 
-test('book.json 缺少必填字段或为空值时抛错并指明文件', () => {
+test('book.json throws on missing or blank required fields and names the file', () => {
   expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/缺少必填字段 covers: .*book\.json/);
   expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/缺少必填字段 covers: .*book\.json/);
 });
 
-test('book.json 解析失败时抛错并指明文件', () => {
+test('book.json throws on parse failure and names the file', () => {
   expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/书籍元数据解析失败: .*book\.json/);
 });

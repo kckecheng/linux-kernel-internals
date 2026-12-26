@@ -34,7 +34,7 @@ function expected() {
   };
 }
 
-test('以不同书稿根目录运行构建入口可生成 PDF 并通过自检', () => {
+test('build entry generates a PDF and passes self-check for a different book root', () => {
   rmSync(out, { force: true });
 
   const r = spawnSync(
@@ -66,7 +66,7 @@ test('以不同书稿根目录运行构建入口可生成 PDF 并通过自检', 
   expect(verify.stdout).toContain('自检通过');
 }, 180000);
 
-test('从非 tools/pdf 目录以相对 --root 运行构建入口仍通过自检', () => {
+test('build entry passes self-check with relative --root from outside tools/pdf', () => {
   // 复现评审缺陷：verify.py 以 tools/pdf 为 cwd 运行，若入口把相对路径原样传入，
   // 清单与产物路径会被解析到错误位置，自检失败并误删有效 PDF。
   const worktreeRoot = dirname(dirname(toolsPdfDir));
@@ -88,7 +88,7 @@ test('从非 tools/pdf 目录以相对 --root 运行构建入口仍通过自检'
   expect(existsSync(absOut)).toBe(true);
 }, 180000);
 
-test('仅凭 --root 构建时产物为 <title>.pdf 且封面含标题、副标题与 Covers 基线', () => {
+test('build with only --root outputs <title>.pdf with title, subtitle and Covers line on the cover', () => {
   const defaultOut = join(root, 'build', 'Mini Book.pdf');
   rmSync(defaultOut, { force: true });
 

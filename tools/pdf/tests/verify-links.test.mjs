@@ -56,19 +56,19 @@ function runVerify(extra) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-test('verify.py 以唯一目标数通过自检', () => {
+test('verify.py passes self-check with the unique target count', () => {
   const r = runVerify(['--expected-links', String(uniqueCount), '--headings', '4']);
   expect(r.status).toBe(0);
   expect(r.stdout).toContain('自检通过');
 });
 
-test('verify.py 拒绝以原始注释数作为不变式', () => {
+test('verify.py rejects the raw annotation count as an invariant', () => {
   const r = runVerify(['--expected-links', String(rawCount), '--headings', '4']);
   expect(r.status).toBe(1);
   expect(r.stderr).toContain('唯一目标数不符');
 });
 
-test('verify.py 显式目标集合匹配时通过', () => {
+test('verify.py passes when the explicit target set matches', () => {
   const r = runVerify([
     '--expected-links', String(uniqueCount),
     '--expected-targets', targetsFile,
@@ -78,7 +78,7 @@ test('verify.py 显式目标集合匹配时通过', () => {
   expect(r.stdout).toContain('自检通过');
 });
 
-test('verify.py 显式目标集合与 PDF 不符时失败', () => {
+test('verify.py fails when the explicit target set differs from the PDF', () => {
   writeFileSync(targetsFile, JSON.stringify(['ch01', 'not-a-real-anchor']), 'utf8');
   const r = runVerify([
     '--expected-links', '2',

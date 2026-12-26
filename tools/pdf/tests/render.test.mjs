@@ -10,7 +10,7 @@ const anchorMap = new Map([
   ['01-first-chapter.md#11-a-section-with-colon', 'h-1-11-a-section'],
 ]);
 
-test('renderBook 生成标题页与 TOC，并为标题写入 id', () => {
+test('renderBook generates the title page and TOC and writes ids on headings', () => {
   const read = () => '# Chapter 1: First chapter\n## 1.1 A `section`: with colon\nText [link](01-first-chapter.md).\n';
   const { html } = renderBook(chapters, config, anchorMap, read);
   expect(html).toContain('<h1 id="ch01">Chapter 1: First chapter</h1>');
@@ -19,7 +19,7 @@ test('renderBook 生成标题页与 TOC，并为标题写入 id', () => {
   expect(html).toContain('href="#h-1-11-a-section"');
 });
 
-test('renderBook 注入 mermaid 运行时且不输出原始 mermaid 围栏', () => {
+test('renderBook injects the mermaid runtime and omits raw mermaid fences', () => {
   const read = () => '# Chapter 1: First chapter\n```mermaid\ngraph TD\n  A[Colon: `code`] --> B\n```\n';
   const { html } = renderBook(chapters, config, anchorMap, read);
   expect(html).toContain('class="mermaid"');
@@ -27,7 +27,7 @@ test('renderBook 注入 mermaid 运行时且不输出原始 mermaid 围栏', () 
   expect(html).toContain('mermaid.initialize');
 });
 
-test('renderBook 只对 ## 生成 TOC 条目', () => {
+test('renderBook creates TOC entries only for ## headings', () => {
   const localMap = new Map([
     ['01-first-chapter.md', 'ch01'],
     ['01-first-chapter.md#11-section', 'h-1-11-section'],
@@ -41,7 +41,7 @@ test('renderBook 只对 ## 生成 TOC 条目', () => {
   expect(toc).not.toContain('1.1.1 Subsection');
 });
 
-test('renderBook 对缺失的标题锚点抛错而不复用其他锚点', () => {
+test('renderBook throws on a missing heading anchor instead of reusing another anchor', () => {
   const incomplete = new Map([
     ['01-first-chapter.md', 'ch01'],
     ['01-first-chapter.md#11-a-section-with-colon', 'h-1-11-a-section'],
@@ -51,14 +51,14 @@ test('renderBook 对缺失的标题锚点抛错而不复用其他锚点', () => 
     .toThrow(/缺少标题锚点: 01-first-chapter\.md/);
 });
 
-test('renderBook 对清单标题与源 H1 不一致抛错', () => {
+test('renderBook throws when the manifest title differs from the source H1', () => {
   const mismatched = [{ ...chapters[0], title: 'Wrong title' }];
   const read = () => '# Chapter 1: First chapter\n';
   expect(() => renderBook(mismatched, config, anchorMap, read))
     .toThrow(/清单标题与源 H1 不一致: 01-first-chapter\.md/);
 });
 
-test('renderBook 的 headingCount 与 internalLinkCount 与 HTML 一致', () => {
+test('renderBook headingCount and internalLinkCount match the HTML', () => {
   const localMap = new Map([
     ['01-first-chapter.md', 'ch01'],
     ['01-first-chapter.md#11-a-section', 'h-1-11-a-section'],
@@ -84,7 +84,7 @@ test('renderBook 的 headingCount 与 internalLinkCount 与 HTML 一致', () => 
   expect(result.internalLinkCount).toBe(4);
 });
 
-test('renderBook 不为围栏内井号行生成标题 id', () => {
+test('renderBook does not generate heading ids for hash lines inside fences', () => {
   const localMap = new Map([
     ['01-first-chapter.md', 'ch01'],
     ['01-first-chapter.md#11-real', 'h-1-11-real'],
@@ -102,7 +102,7 @@ test('renderBook 不为围栏内井号行生成标题 id', () => {
   expect(html).toContain('<h2 id="h-1-11-real">1.1 Real</h2>');
 });
 
-test('renderBook 为 setext 标题注入锚点', () => {
+test('renderBook injects anchors for setext headings', () => {
   const localMap = new Map([
     ['01-first-chapter.md', 'ch01'],
     ['01-first-chapter.md#a-section', 'h-1-a-section'],
@@ -113,7 +113,7 @@ test('renderBook 为 setext 标题注入锚点', () => {
   expect(html).toContain('<h2 id="h-1-a-section">A section</h2>');
 });
 
-test('matchHeadingAnchors 数量不一致时抛错', () => {
+test('matchHeadingAnchors throws on a heading count mismatch', () => {
   const md = new MarkdownIt();
   const tokens = md.parse('# Chapter 1: First chapter\n## 1.1 One\n', {});
   const headings = scanHeadings('# Chapter 1: First chapter\n', 1);
@@ -122,7 +122,7 @@ test('matchHeadingAnchors 数量不一致时抛错', () => {
     .toThrow(/标题数量不一致/);
 });
 
-test('matchHeadingAnchors 按 slug 精确匹配而非位置', () => {
+test('matchHeadingAnchors matches by exact slug rather than position', () => {
   const md = new MarkdownIt();
   const source = '# Chapter 1: First chapter\n## 1.1 Real section\n';
   const tokens = md.parse(source, {});
@@ -136,7 +136,7 @@ test('matchHeadingAnchors 按 slug 精确匹配而非位置', () => {
   expect(h2Open.attrGet('id')).toBe('h-1-11-real-section');
 });
 
-test('renderBook 在封面输出 Covers 基线行且不再输出日期占位符', () => {
+test('renderBook emits the Covers baseline line on the cover and no date placeholder', () => {
   const withCovers = { ...config, covers: 'Linux 7.4 (x86_64)' };
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, withCovers, anchorMap, read);
@@ -144,7 +144,7 @@ test('renderBook 在封面输出 Covers 基线行且不再输出日期占位符'
   expect(html).not.toContain('日期');
 });
 
-test('renderBook 在没有 covers 时不输出基线行', () => {
+test('renderBook omits the baseline line when covers is absent', () => {
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, config, anchorMap, read);
   expect(html).not.toContain('book-covers');

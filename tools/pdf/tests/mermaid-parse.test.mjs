@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { extractMermaidBlocks, parseMermaidBlocks } from '../src/mermaid-parse.mjs';
 
-test('extractMermaidBlocks 只提取 mermaid 围栏并记录起始行号', () => {
+test('extractMermaidBlocks extracts only mermaid fences and records start lines', () => {
   const md = [
     '# 标题',
     '',
@@ -27,7 +27,7 @@ test('extractMermaidBlocks 只提取 mermaid 围栏并记录起始行号', () =>
   expect(blocks[1].source).toBe('sequenceDiagram\n    A->>B: hi');
 });
 
-test('parseMermaidBlocks 报告序列图说明文本中的分号与带引号的点号边标签', async () => {
+test('parseMermaidBlocks reports semicolons in sequence notes and quoted dotted edge labels', async () => {
   const blocks = [
     {
       startLine: 1,
@@ -50,6 +50,6 @@ test('parseMermaidBlocks 报告序列图说明文本中的分号与带引号的�
   expect(failures.map(item => item.startLine)).toEqual([1, 2]);
 });
 
-test('parseMermaidBlocks 对空列表不启动浏览器', async () => {
+test('parseMermaidBlocks does not launch a browser for an empty list', async () => {
   expect(await parseMermaidBlocks([])).toEqual([]);
 });

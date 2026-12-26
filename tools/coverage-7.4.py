@@ -5,8 +5,10 @@ Compares an authoritative kernel tree (--kernel-root) against an internal diff
 baseline (--baseline) and emits three deterministic, sorted candidate groups:
 
   (a) files present only in the 7.4 tree under core subsystems
-  (b) new ``config <NAME>`` lines added in Kconfig files
+  (b) ``config <NAME>`` lines whose symbol is absent from the baseline tree
+      (symbols moved between Kconfig files are not reported as new)
   (c) new ``#define`` / enum tokens added under ``include/uapi/linux/``
+      (enum headers spanning multiple lines are recognized)
 
 Documentation/, MAINTAINERS, CREDITS and .git are excluded from file diffs.
 This is a discovery aid: every candidate must still be verified in the 7.4 tree.
@@ -39,13 +41,36 @@ UAPI_PREFIX = "include/uapi/linux/"
 
 CONFIG_RE = re.compile(r"^\s*config\s+([A-Za-z_][A-Za-z0-9_]*)\s*$")
 DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)")
-ENUM_START_RE = re.compile(r"^\s*enum(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*\{")
+ENUM_KEYWORD_RE = re.compile(r"\benum\b")
 ENUM_ENTRY_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*[^,]+)?\s*,?\s*(?:/\*.*\*/)?\s*$")
 
 
 def is_kconfig(rel: str) -> bool:
     name = rel.rsplit("/", 1)[-1]
     return name == "Kconfig" or name.startswith("Kconfig.")
+
+
+def strip_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    """Strip C block/line comments, carrying block state across lines."""
+    out = []
+    i = 0
+    while i < len(line):
+        if in_comment:
+            end = line.find("*/", i)
+            if end < 0:
+                return "".join(out), True
+            in_comment = False
+            i = end + 2
+            continue
+        if line.startswith("/*", i):
+            in_comment = True
+            i += 2
+            continue
+        if line.startswith("//", i):
+            break
+        out.append(line[i])
+        i += 1
+    return "".join(out), in_comment
 
 
 def iter_files(root: Path):
@@ -86,20 +111,45 @@ def scan_tree(root: Path):
         if rel.startswith(UAPI_PREFIX) and rel.endswith(".h"):
             tokens: dict[str, tuple[int, str]] = {}
             enum_depth = 0
+            enum_header_pending = False
+            in_comment = False
             for lineno, line in enumerate(text.splitlines(), 1):
-                code = line.split("/*", 1)[0].strip()
+                code, in_comment = strip_comments(line, in_comment)
+                code = code.strip()
                 if enum_depth:
                     enum_depth += code.count("{") - code.count("}")
                     match = ENUM_ENTRY_RE.match(code)
                     if match:
                         tokens.setdefault(match.group(1), (lineno, "enum"))
+                    if enum_depth <= 0:
+                        enum_depth = 0
+                    continue
+                if enum_header_pending:
+                    if "{" in code:
+                        enum_header_pending = False
+                        enum_depth = max(1, code.count("{") - code.count("}"))
+                        tail = code.split("{", 1)[1].strip()
+                        match = ENUM_ENTRY_RE.match(tail)
+                        if match:
+                            tokens.setdefault(match.group(1), (lineno, "enum"))
+                        if enum_depth <= 0:
+                            enum_depth = 0
                     continue
                 match = DEFINE_RE.match(line)
                 if match:
                     tokens.setdefault(match.group(1), (lineno, "define"))
                     continue
-                if ENUM_START_RE.match(code):
-                    enum_depth = max(1, code.count("{") - code.count("}"))
+                if ENUM_KEYWORD_RE.search(code) and not code.startswith("#"):
+                    if "{" in code:
+                        enum_depth = max(1, code.count("{") - code.count("}"))
+                        tail = code.split("{", 1)[1].strip()
+                        match = ENUM_ENTRY_RE.match(tail)
+                        if match:
+                            tokens.setdefault(match.group(1), (lineno, "enum"))
+                        if enum_depth <= 0:
+                            enum_depth = 0
+                    else:
+                        enum_header_pending = True
             uapi[rel] = tokens
     return files, kconfig, uapi
 
@@ -133,9 +183,14 @@ def main() -> int:
             print(rel)
 
     print("=== (b) New config <NAME> lines added in Kconfig files ===")
+    # Compare against every symbol in the baseline tree, not just the same file,
+    # so a config entry moved between Kconfig files is not reported as new.
+    baseline_symbols: set[str] = set()
+    for symbols in old_kconfig.values():
+        baseline_symbols.update(symbols)
     config_hits = []
     for rel in sorted(new_kconfig):
-        added = sorted(set(new_kconfig[rel]) - set(old_kconfig.get(rel, {})))
+        added = sorted(set(new_kconfig[rel]) - baseline_symbols)
         for name in added:
             config_hits.append((rel, new_kconfig[rel][name], name))
     print(f"--- total ({len(config_hits)}) ---")
