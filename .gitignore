@@ -10,6 +10,7 @@ _extract/
 *.pyc
 __pycache__/
 *.part
+.coverage-candidates.txt
 
 # 隔离工作树
 .worktrees/

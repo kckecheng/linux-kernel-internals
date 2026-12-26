@@ -182,7 +182,7 @@ The header is explicit about the restrictions: a tied sequence counter must be w
 
 ### 12.2.5 `atomic_t`, `atomic64_t`, and `refcount_t`
 
-The simplest shared integer is `atomic_t`, defined in `include/linux/types.h:181-183` as a structure with a single `int counter`. `atomic64_t` at `include/linux/types.h:188` holds a signed 64-bit `counter`. Both are typedefs over structures so that the compiler's type checking distinguishes atomic from ordinary operands.
+The simplest shared integer is `atomic_t`, defined in `include/linux/types.h:181-183` as a structure with a single `int counter`. `atomic64_t` at `include/linux/types.h:197` holds a signed 64-bit `counter`. Both are typedefs over structures so that the compiler's type checking distinguishes atomic from ordinary operands.
 
 The atomic API lives in `include/linux/atomic/atomic-instrumented.h`. The relaxed operations `atomic_read()`, `atomic_set()`, `atomic_add()`, `atomic_inc()`, and `atomic_dec()` guarantee only that the access itself is atomic; they do not order surrounding memory accesses. The acquire and release variants `atomic_read_acquire()` and `atomic_set_release()` add ordering. The read-modify-write operations `atomic_cmpxchg()` and `atomic_xchg()` map to the x86-64 `lock cmpxchg` and `xchg` instructions in `arch/x86/include/asm/cmpxchg.h`, which are fully ordered on x86-64.
 

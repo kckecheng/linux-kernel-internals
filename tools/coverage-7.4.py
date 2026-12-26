@@ -198,11 +198,15 @@ def main() -> int:
         print(f"{rel}:{lineno} config {name}")
 
     print("=== (c) New #define / enum tokens added under include/uapi/linux/ ===")
+    # Compare against every UAPI token in the baseline tree, matching group (b),
+    # so a token moved between headers is not reported as new.
+    baseline_uapi_tokens: set[str] = set()
+    for tokens in old_uapi.values():
+        baseline_uapi_tokens.update(tokens)
     uapi_hits = []
     for rel in sorted(new_uapi):
-        old = old_uapi.get(rel, {})
         for token, (lineno, kind) in sorted(new_uapi[rel].items()):
-            if token not in old:
+            if token not in baseline_uapi_tokens:
                 uapi_hits.append((rel, lineno, kind, token))
     print(f"--- total ({len(uapi_hits)}) ---")
     for rel, lineno, kind, token in uapi_hits:
