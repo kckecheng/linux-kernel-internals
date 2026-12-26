@@ -67,9 +67,14 @@ This book covers the Linux 7.4 kernel on the x86_64 architecture only. Descripti
 - [Modules and livepatch](30-modules-and-livepatch.md) — Loadable modules and live kernel patching.
 - [Kernel development and Rust](31-kernel-development-and-rust.md) — Build, contribution workflow, and Rust support.
 
+### IX — Networking and graphics
+
+- [Networking stack](32-networking-stack.md) — Socket buffers, TCP, congestion control, queueing, and netfilter.
+- [GPU and DRM subsystem](33-gpu-and-drm.md) — DRM core, GEM/TTM, display pipelines, and GPU reliability.
+
 ## How to read this book
 
-The chapters follow a bottom-up path: start with the foundations and hardware background, then move through processes, concurrency, memory, storage, and devices before reaching isolation, observability, and modern subsystems. Each chapter stands on its own, so you can also jump directly to a topic of interest and use the cross-references to fill in context.
+The chapters follow a bottom-up path: start with the foundations and hardware background, then move through processes, concurrency, memory, storage, and devices before reaching isolation, observability, and modern subsystems, and finally networking and graphics. Each chapter stands on its own, so you can also jump directly to a topic of interest and use the cross-references to fill in context.
 
 ## Conceptual spine
 

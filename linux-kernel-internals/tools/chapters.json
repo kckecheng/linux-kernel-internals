@@ -184,5 +184,17 @@
     "file": "31-kernel-development-and-rust.md",
     "title": "Kernel development and Rust",
     "part": "VIII — Observability and modern subsystems"
+  },
+  {
+    "number": 32,
+    "file": "32-networking-stack.md",
+    "title": "Networking stack",
+    "part": "IX — Networking and graphics"
+  },
+  {
+    "number": 33,
+    "file": "33-gpu-and-drm.md",
+    "title": "GPU and DRM subsystem",
+    "part": "IX — Networking and graphics"
   }
 ]

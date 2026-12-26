@@ -11,7 +11,9 @@
         "04-processes-and-threads.md",
         "07-signals.md",
         "22-file-io-and-io-uring.md",
-        "27-security-and-hardening.md"
+        "27-security-and-hardening.md",
+        "32-networking-stack.md",
+        "33-gpu-and-drm.md"
       ]
     },
     {
@@ -24,7 +26,9 @@
         "07-signals.md",
         "09-program-execution.md",
         "15-process-address-space.md",
-        "26-namespaces-and-cgroups.md"
+        "26-namespaces-and-cgroups.md",
+        "32-networking-stack.md",
+        "33-gpu-and-drm.md"
       ]
     },
     {
@@ -51,7 +55,9 @@
         "14-slab-and-object-allocators.md",
         "16-reclaim-and-swap.md",
         "19-page-cache-and-writeback.md",
-        "25-iommu-and-dma.md"
+        "25-iommu-and-dma.md",
+        "32-networking-stack.md",
+        "33-gpu-and-drm.md"
       ]
     },
     {
@@ -64,7 +70,9 @@
         "11-time-and-timers.md",
         "12-synchronization.md",
         "20-block-layer.md",
-        "28-tracing-and-observability.md"
+        "28-tracing-and-observability.md",
+        "32-networking-stack.md",
+        "33-gpu-and-drm.md"
       ]
     },
     {
@@ -78,7 +86,9 @@
         "13-physical-memory.md",
         "19-page-cache-and-writeback.md",
         "22-file-io-and-io-uring.md",
-        "28-tracing-and-observability.md"
+        "28-tracing-and-observability.md",
+        "32-networking-stack.md",
+        "33-gpu-and-drm.md"
       ]
     },
     {
@@ -91,7 +101,8 @@
         "21-filesystems.md",
         "22-file-io-and-io-uring.md",
         "23-device-model-and-drivers.md",
-        "24-char-and-block-drivers.md"
+        "24-char-and-block-drivers.md",
+        "32-networking-stack.md"
       ]
     },
     {
@@ -103,7 +114,8 @@
         "06-system-calls-and-entry.md",
         "15-process-address-space.md",
         "27-security-and-hardening.md",
-        "29-virtualization.md"
+        "29-virtualization.md",
+        "32-networking-stack.md"
       ]
     }
   ]
