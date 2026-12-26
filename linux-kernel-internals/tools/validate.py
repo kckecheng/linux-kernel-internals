@@ -294,7 +294,8 @@ def get_symbol_index():
     """Return a cached (structs, funcs) index for the current kernel root.
 
     The on-disk cache lives inside the kernel tree (never the book directory)
-    and is keyed by the resolved root plus the Makefile version triple.
+    and is keyed by the resolved root plus the Makefile version (including a
+    non-empty EXTRAVERSION).
     """
     global _SYMBOL_CACHE
     if _SYMBOL_CACHE is not None:

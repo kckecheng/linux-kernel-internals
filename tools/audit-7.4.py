@@ -19,8 +19,9 @@ reader-facing publication checks.  It intentionally contains 6.18 references
 and author-machine paths.
 
 Usage:
-    python tools/audit-7.4.py
-    python tools/audit-7.4.py --report PATH --json PATH --diff-rq PATH
+    python tools/audit-7.4.py --baseline PATH
+    python tools/audit-7.4.py --report PATH --json PATH --diff-rq PATH --baseline PATH
+    python tools/audit-7.4.py --force   # overwrite archived report with an empty baseline
 """
 
 import argparse
@@ -69,10 +70,10 @@ TABLE_STATE_CELL_RE = re.compile(r"^(?:=y|=m|=n|absent|not\s+set|enabled|disable
 CHARACTERISTICS = [
     {
         "id": "C1",
-        "claim": "C1 Android Binder driver is absent; Rust Binder is the only implementation "
+        "claim": "Android Binder driver is absent; Rust Binder is the only implementation "
                  "(CONFIG_ANDROID_BINDER_IPC_RUST depends on CONFIG_RUST); Rust support is no "
                  "longer labelled experimental",
-        "chapters": "31, 08, 24",
+        "chapters": "31",
         "status": "VERIFIED",
         "evidence": [
             ("drivers/android/Kconfig", 4, "ANDROID_BINDER_IPC_RUST"),
@@ -315,14 +316,14 @@ def parse_line_spec(spec):
     return (numbers[0], numbers[-1]) if numbers else (0, 0)
 
 
-def parse_baseline():
+def parse_baseline(path=BASELINE_FILE):
     """Parse the exact validator baseline output."""
     data = {"per_chapter": collections.defaultdict(lambda: {"paths": [], "symbols": [], "other": []}),
             "passes": [], "raw_fail_names": []}
-    if not BASELINE_FILE.is_file():
+    if not path.is_file():
         return data
     current = None
-    for raw in BASELINE_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
         if line.startswith("PASS "):
             data["passes"].append(line)
@@ -372,6 +373,43 @@ def find_symbol_line(cache, rel, name, kind, hint_line, radius=400):
                 best_dist = dist
                 best = index
     return best
+
+
+LIST_SEPARATOR_RE = re.compile(r"^[\s,]+(?:(?:and|or)\b[\s,]+)?$", re.I)
+LIST_CITE_LEAD_RE = re.compile(r"^[\s,]*\bat\b\s+$", re.I)
+
+
+def ordered_sentence_pairing(sentence, sent_start, sentence_citations, symbols, citation):
+    """Return the symbol paired with `citation` by list order when unambiguous.
+
+    Sentences such as "The helpers `foo()` and `bar()` at `f.c:10` and `f.c:20`"
+    list symbols and citations in matching order. Nearest-distance pairing picks
+    the wrong symbol for the first citation there; positional pairing resolves
+    it. Apply only when the leading symbols form a pure comma/and/or list of
+    identical kind immediately before "at" and the first citation, with counts
+    matching the citations in the sentence.
+    """
+    if len(sentence_citations) < 2 or len(symbols) < len(sentence_citations):
+        return None
+    ordered = sorted(sentence_citations, key=lambda item: item[0])
+    first_cite_start = ordered[0][0]
+    last_cite_start = ordered[-1][0]
+    if any(first_cite_start < s[0] < last_cite_start for s in symbols):
+        return None  # another symbol list sits between the citations
+    leading = [s for s in symbols if s[1] <= first_cite_start]
+    if len(leading) != len(ordered) or len({s[3] for s in leading}) != 1:
+        return None
+    for prev, cur in zip(leading, leading[1:]):
+        gap = sentence[prev[1] - sent_start:cur[0] - sent_start]
+        if not LIST_SEPARATOR_RE.match(gap):
+            return None
+    lead_gap = sentence[leading[-1][1] - sent_start:first_cite_start - sent_start]
+    if not LIST_CITE_LEAD_RE.match(lead_gap):
+        return None
+    for index, cite in enumerate(ordered):
+        if cite[0] == citation[0]:
+            return leading[index]
+    return None
 
 
 def audit_citations(chapters, cache):
@@ -444,9 +482,14 @@ def audit_citations(chapters, cache):
                     if not re.search(r"\b" + re.escape(ident) + r"\b", window):
                         result["strict_sentence_symbol_mismatches"] += 1
                         chapter["strict_sentence_symbol_mismatches"] += 1
-                # Primary expected symbol: the backticked struct/func token closest
-                # to this citation in the surrounding sentence.
-                nearest = min(symbols, key=lambda item: min(
+                # Primary expected symbol: ordered list pairing when the sentence
+                # lists symbols and citations in matching order, else the closest
+                # backticked struct/func token in the surrounding sentence.
+                sentence_citations = [c for c in citations
+                                      if sent_start <= c[0] < sent_end]
+                paired = ordered_sentence_pairing(sentence, sent_start, sentence_citations,
+                                                  symbols, (start, end, rel, spec, is_shortcut))
+                nearest = paired or min(symbols, key=lambda item: min(
                     abs(item[0] - end), abs(start - item[1])))
                 ident, kind = nearest[2], nearest[3]
                 chapter["symbol_checked"] += 1
@@ -800,7 +843,8 @@ def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors, enabled_74
                     prefix = line[max(0, match.start() - 70):match.start()]
                     clause = prefix.rsplit(". ", 1)[-1]
                     conditional = bool(re.search(
-                        r"\b(when|whenever|if|with|without|under|unless)\b", clause, re.I))
+                        r"\b(when|whenever|if|with|without|under|unless|implies|imply|"
+                        r"none\s+of|must|would|require[sd]?)\b", clause, re.I))
                     if conditional:
                         stated = None
                 actual = defconfig.get(symbol)
@@ -879,35 +923,45 @@ def audit_config(chapters, cache, defconfig, kconfigs, x86_selectors, enabled_74
                     elif "Kconfig" in cite_path:
                         cited_kconfig.append((dist, cite_path, first, last, cite))
                         result["kconfig_cites"] += 1
+                # Other CONFIG_* tokens in the same sentence: a cited defconfig or
+                # Kconfig line describing one of them is not a claim about `symbol`.
+                sentence_configs = set()
+                for sent_token in INE.finditer(sentence):
+                    other = CONFIG_TOKEN_RE.match(sent_token.group(1).strip())
+                    if other and other.group(1) != symbol:
+                        sentence_configs.add(other.group(1))
                 if cited_def_lines:
                     _dist, first, last, cite = min(cited_def_lines, key=lambda x: x[0])
                     def_lines = cache.lines(DEFCONFIG_REL) or []
-                    symbol_re = re.compile(
-                        r"(?<![A-Z0-9_])CONFIG_" + re.escape(symbol) + r"(?![A-Z0-9_])")
-                    mentions_symbol = False
+                    mentioned = set()
                     for n in range(first, last + 1):
-                        if 1 <= n <= len(def_lines) and symbol_re.search(def_lines[n - 1]):
-                            mentions_symbol = True
-                            break
-                    if not mentions_symbol:
+                        if 1 <= n <= len(def_lines):
+                            mentioned.update(re.findall(
+                                r"(?<![A-Z0-9_])CONFIG_([A-Z0-9_]+)", def_lines[n - 1]))
+                    if symbol not in mentioned and not (sentence_configs & mentioned):
                         chapter["defconfig_line_mismatches"].append(
                             "%s cited %s does not mention CONFIG_%s" % (row, cite, symbol))
                         result["defconfig_line_mismatches"] += 1
                 if cited_kconfig:
                     _dist, cite_path, first, last, cite = min(cited_kconfig, key=lambda x: x[0])
+                    belongs_to_other = any(
+                        any(d["line"] <= last and d["end"] >= first
+                            for d in kconfigs.get(other, []) if d["file"] == cite_path)
+                        for other in sentence_configs)
                     defs = [d for d in kconfigs.get(symbol, []) if d["file"] == cite_path]
-                    if not defs:
-                        chapter["kconfig_line_mismatches"].append(
-                            "%s cited %s but config %s not defined in %s" % (
-                                row, cite, symbol, cite_path))
-                        result["kconfig_line_mismatches"] += 1
-                    elif not any(d["line"] <= last and d["end"] >= first for d in defs):
-                        primary = ", ".join("%s:%d-%d" % (d["file"], d["line"], d["end"])
-                                            for d in defs[:2])
-                        chapter["kconfig_line_mismatches"].append(
-                            "%s cited %s outside config %s block (%s)" % (
-                                row, cite, symbol, primary))
-                        result["kconfig_line_mismatches"] += 1
+                    if not belongs_to_other:
+                        if not defs:
+                            chapter["kconfig_line_mismatches"].append(
+                                "%s cited %s but config %s not defined in %s" % (
+                                    row, cite, symbol, cite_path))
+                            result["kconfig_line_mismatches"] += 1
+                        elif not any(d["line"] <= last and d["end"] >= first for d in defs):
+                            primary = ", ".join("%s:%d-%d" % (d["file"], d["line"], d["end"])
+                                                for d in defs[:2])
+                            chapter["kconfig_line_mismatches"].append(
+                                "%s cited %s outside config %s block (%s)" % (
+                                    row, cite, symbol, primary))
+                            result["kconfig_line_mismatches"] += 1
         result["per_chapter"][name] = chapter
     result["distinct_symbols"] = len(all_symbols)
 
@@ -1407,12 +1461,21 @@ def main(argv=None):
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--json", type=Path, default=DEFAULT_JSON)
     parser.add_argument("--diff-rq", type=Path, default=DIFF_RQ_FILE)
+    parser.add_argument("--baseline", type=Path, default=BASELINE_FILE,
+                        help="exact validator baseline output used by Step 1/4")
+    parser.add_argument("--force", action="store_true",
+                        help="allow running without the baseline file (does not reproduce history)")
     args = parser.parse_args(argv)
 
+    if not args.baseline.is_file() and not args.force:
+        parser.error(
+            "validator baseline %s is missing; pass --baseline PATH to reproduce the repair "
+            "history, --report PATH to write a new report, or --force to proceed without it"
+            % args.baseline)
     chapters = load_chapters()
     cache74 = FileCache(KERNEL_74)
     cache618 = FileCache(KERNEL_618)
-    baseline = parse_baseline()
+    baseline = parse_baseline(args.baseline)
     citations = audit_citations(chapters, cache74)
     defconfig = build_defconfig_index(cache74)
     kconfigs, select_records = build_kconfig_index(KERNEL_74)

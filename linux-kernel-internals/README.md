@@ -89,7 +89,7 @@ Without a kernel tree the validator performs the structural checks only and prin
 python tools/validate.py --all --kernel-root /path/to/linux
 ```
 
-Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies).
+Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies). Source checks cache the kernel symbol index inside the kernel tree, keyed by the tree path and its Makefile version; pass `--no-cache` to rescan when a tree's contents change without a version bump.
 
 Final inventory: 32 root Markdown files (31 chapters plus this README). Total chapter word count: 348,022, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
 
