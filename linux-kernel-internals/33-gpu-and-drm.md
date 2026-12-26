@@ -234,7 +234,7 @@ FRL is a live link whose status can change without an HPD event, so AMDGPU polls
 
 ### 33.6.4 VRR and ALLM interaction
 
-HDMI 2.1 variable refresh and Auto Low Latency Mode (ALLM) are tied to the same stream update. `amdgpu_dm_update_freesync_state_on_stream()` at `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c:307-335` handles both signals together. For `SIGNAL_TYPE_HDMI_TYPE_A` and `SIGNAL_TYPE_HDMI_FRL`, it reads `aconn->base.display_info.hdmi.allm` at `:314` and sets `allm = sink_allm && (vrr_params.state == VRR_STATE_ACTIVE_VARIABLE || vrr_params.state == VRR_STATE_ACTIVE_FIXED)` at `:315-317`. It then builds the HF-VSIF info packet with `mod_build_hf_vsif_infopacket(new_stream, &vsp_infopacket, allm, allm)` at `:320`, compares it against `new_stream->vsp_infopacket` at `:322`, sets `new_crtc_state->freesync_vrr_info_changed` when it differs at `:324`, and installs the new packet at `:325`. The comment at `:307-309` states the HDMI 2.1 Section 7.6.6 rule: when Gaming-VRR is active with `VRR_EN=1` and the sink advertises ALLM in the SCDS, the source transmits the HF-VSIF with `ALLM_Mode=1`. The VRR and VTEM info packets are attached to both `new_crtc_state` and `new_stream` at `:294-302`, so atomic commit carries the complete signaling change.
+HDMI 2.1 variable refresh and Auto Low Latency Mode (ALLM) are tied to the same stream update. `amdgpu_dm_update_freesync_state_on_stream()` is defined at `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c:188`; its HDMI ALLM block at `:306-333` handles both signals together. For `SIGNAL_TYPE_HDMI_TYPE_A` and `SIGNAL_TYPE_HDMI_FRL`, it reads `aconn->base.display_info.hdmi.allm` at `:314` and sets `allm = sink_allm && (vrr_params.state == VRR_STATE_ACTIVE_VARIABLE || vrr_params.state == VRR_STATE_ACTIVE_FIXED)` at `:315-317`. It then builds the HF-VSIF info packet with `mod_build_hf_vsif_infopacket(new_stream, &vsp_infopacket, allm, allm)` at `:320`, compares it against `new_stream->vsp_infopacket` at `:322`, sets `new_crtc_state->freesync_vrr_info_changed` when it differs at `:324`, and installs the new packet at `:325`. The comment at `:306-310` states the HDMI 2.1 Section 7.6.6 rule: when Gaming-VRR is active with `VRR_EN=1` and the sink advertises ALLM in the SCDS, the source transmits the HF-VSIF with `ALLM_Mode=1`. The VRR and VTEM info packets are attached to both `new_crtc_state` and `new_stream` at `:299-303`, so atomic commit carries the complete signaling change.
 
 ### 33.6.5 HDMI FRL negotiation and polling flow
 
@@ -385,6 +385,10 @@ The table below records each `CONFIG_*` symbol used in this chapter and its exac
 
 | Symbol | State in the reference x86_64 build | Evidence |
 | --- | --- | --- |
+| `CONFIG_NET` | `=y` | `arch/x86/configs/x86_64_defconfig:63` |
+| `CONFIG_PCI` | `=y` | `arch/x86/configs/x86_64_defconfig:124` |
+| `CONFIG_KUNIT` | NOT SET; no default | `lib/kunit/Kconfig:5-7`; absent from defconfig |
+| `CONFIG_LOCKDEP` | NOT SET; no default | `lib/Kconfig.debug:1580-1582`; absent from defconfig |
 | `CONFIG_DRM` | `=y` | `arch/x86/configs/x86_64_defconfig:193` |
 | `CONFIG_DRM_I915` | `=y` | `arch/x86/configs/x86_64_defconfig:194` |
 | `CONFIG_DRM_VIRTIO_GPU` | `=y` | `arch/x86/configs/x86_64_defconfig:195` |
@@ -394,12 +398,15 @@ The table below records each `CONFIG_*` symbol used in this chapter and its exac
 | `CONFIG_DRM_TTM` | `=y` by `select` | `drivers/gpu/drm/i915/Kconfig:39`; `drivers/gpu/drm/Kconfig:202-208` |
 | `CONFIG_DRM_BUDDY` | `=y` by `select` | `drivers/gpu/drm/i915/Kconfig:40`; `drivers/gpu/drm/Kconfig:241-244` |
 | `CONFIG_GPU_BUDDY` | `=y` by `select` (own `bool`, no default) | `drivers/gpu/drm/Kconfig:244`; `drivers/gpu/Kconfig:3-6`; `drivers/gpu/Makefile:6`; absent from defconfig |
+| `CONFIG_GPU_BUDDY_KUNIT_TEST` | NOT SET; no default; depends on `KUNIT` | `drivers/gpu/Kconfig:8-13`; absent from defconfig |
 | `CONFIG_DRM_GEM_SHMEM_HELPER` | `=y` by `select` | `drivers/gpu/drm/virtio/Kconfig:8`; `drivers/gpu/drm/Kconfig:273-279` |
 | `CONFIG_DRM_RAS` | NOT SET; no default | `drivers/gpu/drm/Kconfig:137-145`; absent from defconfig |
 | `CONFIG_DRM_PANIC` | NOT SET; no default | `drivers/gpu/drm/Kconfig:56-65`; absent from defconfig |
 | `CONFIG_DRM_PANIC_HELPER` | NOT SET; selected only if `DRM_PANIC` | `drivers/gpu/drm/Kconfig:48`, `:131-135`; absent from defconfig |
+| `CONFIG_DRM_PANIC_SCREEN` | not active; string default `"user"` but depends on `DRM_PANIC` (NOT SET) | `drivers/gpu/drm/Kconfig:86-89`; absent from defconfig |
 | `CONFIG_DRM_PANIC_SCREEN_QR_CODE` | NOT SET; depends on `RUST` | `drivers/gpu/drm/Kconfig:99-101` |
 | `CONFIG_RUST` | NOT SET; no default | `init/Kconfig:2060-2063`; absent from defconfig |
+| `CONFIG_DRM_TYR` | NOT SET (`default n`); depends on `RUST` | `drivers/gpu/drm/tyr/Kconfig:3-14`; absent from defconfig |
 | `CONFIG_RUST_DRM_GPUVM` | NOT SET; requires `RUST` | `drivers/gpu/drm/Kconfig:225-230`; `drivers/gpu/drm/tyr/Kconfig:14-15` |
 | `CONFIG_RUST_DRM_GEM_SHMEM_HELPER` | NOT SET; requires `RUST` | `drivers/gpu/drm/Kconfig:282-287`; `drivers/gpu/drm/tyr/Kconfig:14` |
 | `CONFIG_DRM_GPUVM` | NOT SET; no default | `drivers/gpu/drm/Kconfig:217-221`; absent from defconfig |
@@ -415,6 +422,8 @@ The table below records each `CONFIG_*` symbol used in this chapter and its exac
 | `CONFIG_CGROUP_BPF` | NOT SET; no default | `init/Kconfig:1161-1165`; absent from defconfig |
 | `CONFIG_NVME_CORE` | NOT SET; no default | `drivers/nvme/host/Kconfig:2-3`; absent from defconfig |
 | `CONFIG_BLK_DEV_NVME` | NOT SET; no default | `drivers/nvme/host/Kconfig:5-8`; absent from defconfig |
+| `CONFIG_VFIO_PCI_CORE` | NOT SET; no default | `drivers/vfio/pci/Kconfig:5-9`; absent from defconfig |
+| `CONFIG_PCI_P2PDMA` | NOT SET; no default | `drivers/pci/Kconfig:206-208`; absent from defconfig |
 | `CONFIG_VFIO_PCI_DMABUF` | NOT SET; missing `VFIO_PCI_CORE` and `PCI_P2PDMA` | `drivers/vfio/pci/Kconfig:58-59`; absent from defconfig |
 | `CONFIG_KVM` | NOT SET; no default | `arch/x86/kvm/Kconfig:48-51`; absent from defconfig |
 
