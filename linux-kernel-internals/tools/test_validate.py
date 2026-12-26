@@ -39,13 +39,19 @@ class ValidatorUnitTests(unittest.TestCase):
         self._meta = validate._BOOK_META_CACHE
         self._root = validate.KERNEL_ROOT
         self._meta_path = validate.BOOK_META_PATH
+        self._cache = validate._SYMBOL_CACHE
+        self._use_cache = validate.USE_CACHE
         validate._BOOK_META_CACHE = None
         validate.KERNEL_ROOT = None
+        validate._SYMBOL_CACHE = None
+        validate.USE_CACHE = False
 
     def tearDown(self):
         validate._BOOK_META_CACHE = self._meta
         validate.KERNEL_ROOT = self._root
         validate.BOOK_META_PATH = self._meta_path
+        validate._SYMBOL_CACHE = self._cache
+        validate.USE_CACHE = self._use_cache
 
     def test_durability_label_derived_from_covers(self):
         self.assertEqual(validate.durability_label(), "**Since 7.4:**")
@@ -87,6 +93,59 @@ class ValidatorUnitTests(unittest.TestCase):
             path.write_text(chapter_text("**Since 6.18:**"), encoding="utf-8")
             reasons, _ = validate.validate_chapter(path, manifest, fixture=False)
             self.assertIn(expected, reasons)
+
+    def _anchor_chapter(self, tmp, statement):
+        path = Path(tmp) / "04-processes-and-threads.md"
+        path.write_text(chapter_text("**Since 7.4:**") + statement + "\n", encoding="utf-8")
+        reasons, _ = validate.validate_chapter(path, validate.load_manifest(), fixture=False)
+        return [reason for reason in reasons if reason.startswith("definition anchor:")]
+
+    def test_definition_anchor_accepts_exact_and_exempt_citations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "kernel"
+            header = root / "include/linux/sample.h"
+            header.parent.mkdir(parents=True)
+            header.write_text(
+                "/**\n * struct sample_doc - documented struct\n */\n"
+                "struct sample_doc {\n\tint field;\n};\n\n"
+                "void sample_func(void)\n{\n}\n",
+                encoding="utf-8",
+            )
+            validate.KERNEL_ROOT = root
+            for statement in (
+                "`struct sample_doc` is defined at `include/linux/sample.h:5`.",
+                "`struct sample_doc` is defined at `include/linux/sample.h:2`.",
+                "`sample_func()` is defined at `include/linux/sample.h:8`.",
+                "`sample_func()` declared in `include/linux/sample.h:8-10`.",
+                "`sample_func()` at `include/linux/sample.h:20` calls it.",
+                "`struct sample_doc`. The enumerators are defined at `include/linux/sample.h:20`.",
+            ):
+                with self.subTest(statement=statement):
+                    self.assertEqual(self._anchor_chapter(tmp, statement), [], statement)
+
+    def test_definition_anchor_rejects_stale_line_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "kernel"
+            header = root / "include/linux/sample.h"
+            header.parent.mkdir(parents=True)
+            header.write_text(
+                "struct sample_doc {\n\tint field;\n};\n\n"
+                "void sample_func(void)\n{\n}\n",
+                encoding="utf-8",
+            )
+            validate.KERNEL_ROOT = root
+            for statement, expected in (
+                ("`struct sample_doc` is defined at `include/linux/sample.h:10`.",
+                 "struct sample_doc at include/linux/sample.h:10"),
+                ("`sample_func()` is defined at `include/linux/sample.h:10`.",
+                 "sample_func() at include/linux/sample.h:10"),
+                ("`sample_func()` is defined at `include/linux/missing.c:1`.",
+                 "sample_func() at include/linux/missing.c:1"),
+            ):
+                with self.subTest(statement=statement):
+                    reasons = self._anchor_chapter(tmp, statement)
+                    self.assertEqual(len(reasons), 1, reasons)
+                    self.assertIn(expected, reasons[0])
 
 
 if __name__ == "__main__":

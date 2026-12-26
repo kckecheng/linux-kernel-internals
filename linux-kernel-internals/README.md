@@ -88,7 +88,7 @@ Run the whole-book validator from the book directory:
 python tools/validate.py --all
 ```
 
-Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 7.4 tree — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
+Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 7.4 tree, and explicit "`symbol` ... defined/declared at `path:line`" anchors are checked against the exact source line — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
 
 ```
 python tools/validate.py --all --kernel-root /path/to/linux

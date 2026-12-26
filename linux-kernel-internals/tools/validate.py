@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Validator for the Linux kernel internals book.
 
+Checks path existence, symbol resolution, and exact-line assertions for
+explicit "`symbol` ... defined/declared at `path:line`" anchors when a kernel
+root is supplied.  Call-site and body-line citations are intentionally not
+constrained by the exact-line rule.
+
 Usage:
     python tools/validate.py <chapter.md>
     python tools/validate.py --fixture <file.md>
@@ -157,6 +162,21 @@ LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)]+)\)")
 SOURCE_EXT = (".c", ".h", ".S", ".rst")
 STRUCT_TOKEN_RE = re.compile(r"^struct\s+([A-Za-z_][A-Za-z0-9_]*)$")
 FUNC_TOKEN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)$")
+
+# Exact-line assertions apply only to explicit definition anchors such as
+# "`struct folio` is defined at `include/linux/mm_types.h:396`" or
+# "`blk_mq_run_hw_queue()` declared in `block/blk-mq.c:2345`".  A sentence
+# boundary is not crossed, and call-site / body-line citations are exempt.
+DEF_ANCHOR_RE = re.compile(
+    r"`((?:struct\s+[A-Za-z_][A-Za-z0-9_]*)|[A-Za-z_][A-Za-z0-9_]*\(\))`"
+    r"(?:[^`\n.]{0,24}?)\b(?:is\s+)?(?:defined|declared)\s+(?:at|in)\s+"
+    r"`([A-Za-z0-9_./+-]+\.(?:c|h|S|rst)):(\d+)(?:-(\d+))?`"
+)
+DEF_WRAPPER_RE = re.compile(
+    r"\b(?:SYSCALL_DEFINE\d|DEFINE_IDTENTRY\w*|SYM_CODE_START\w*|"
+    r"SYM_FUNC_START\w*|EXPORT_SYMBOL\w*)\s*\("
+)
+DEF_ANCHOR_WINDOW = 3
 
 # Conceptual-spine markers.  Anchors and owner markers are bold labels inside
 # blockquotes; the spine itself is a level-2 section whose body holds one table
@@ -346,6 +366,61 @@ def get_symbol_index():
             except OSError:
                 pass
     return _SYMBOL_CACHE
+
+
+def definition_anchor_matches(source, symbol, start, end):
+    """Return True if the cited line range plausibly defines `symbol`.
+
+    Accepts a small window around the cited line for multi-line declarations,
+    kernel definition macros (SYSCALL_DEFINE*, DEFINE_IDTENTRY*, ...), and
+    kernel-doc blocks immediately preceding the definition.
+    """
+    is_struct = symbol.startswith("struct ")
+    name = symbol.split()[-1].rstrip("()")
+    pattern = (re.compile(r"\bstruct\s+" + re.escape(name) + r"\b") if is_struct
+               else re.compile(r"\b" + re.escape(name) + r"\s*\("))
+    lo = max(1, start - DEF_ANCHOR_WINDOW)
+    hi = min(len(source), end + DEF_ANCHOR_WINDOW)
+    window = "\n".join(source[lo - 1:hi])
+    if pattern.search(window):
+        return True
+    if (not is_struct and DEF_WRAPPER_RE.search(window)
+            and re.search(r"\b" + re.escape(name) + r"\b", window)):
+        return True
+
+    # A citation may point into the /** ... */ kernel-doc block that documents
+    # the definition immediately following it.
+    index = start - 1
+    prefix = "\n".join(source[max(0, index - 20):index + 1])
+    if "/**" in prefix or source[index].lstrip().startswith("*"):
+        j = index
+        while j < len(source) and "*/" not in source[j]:
+            j += 1
+        tail = "\n".join(source[j + 1:min(len(source), j + 8)])
+        if pattern.search(tail):
+            return True
+    return False
+
+
+def check_definition_anchors(text, root):
+    """Return exact-line anchor failures for explicit definition citations."""
+    failures = []
+    line_cache = {}
+    for match in DEF_ANCHOR_RE.finditer(text):
+        symbol, rel, start_s, end_s = match.groups()
+        start = int(start_s)
+        end = int(end_s) if end_s else start
+        source = line_cache.get(rel)
+        if source is None:
+            path = root / rel
+            source = (path.read_text(encoding="utf-8", errors="replace").splitlines()
+                      if path.is_file() else None)
+            line_cache[rel] = source
+        label = "%s at %s:%s" % (symbol, rel, start_s)
+        if (source is None or start < 1 or end > len(source) or start > end
+                or not definition_anchor_matches(source, symbol, start, end)):
+            failures.append(label)
+    return failures
 
 
 def link_targets(text):
@@ -588,6 +663,15 @@ def validate_chapter(path, manifest, fixture=False):
                 bad_symbols.append(token)
     if bad_symbols:
         reasons.append("symbols: unresolved: %s" % ", ".join(sorted(set(bad_symbols))))
+
+    bad_anchors = []
+    if KERNEL_ROOT is not None:
+        bad_anchors = check_definition_anchors(text, KERNEL_ROOT)
+    if bad_anchors:
+        reasons.append(
+            "definition anchor: symbol absent at cited line: %s"
+            % ", ".join(sorted(set(bad_anchors)))
+        )
 
     forbidden_hits = []
     for regex in FORBIDDEN_RES:
