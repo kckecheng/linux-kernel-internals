@@ -53,11 +53,11 @@ A book may place metadata in `<root>/tools/book.json` as the default source for 
 
 ```bash
 cd tools/pdf
-python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-root ../../linux-7.4
-bun run build.mjs --root ../../linux-kernel-internals
+python ../validate.py --all --mermaid --kernel-root ../../linux-7.4
+bun run build.mjs --root ../..
 ```
 
-Passing only `--root` is sufficient: title, subtitle, and cover baseline all come from `<root>/tools/book.json`, and the output is `linux-kernel-internals/build/Linux Kernel Internals.pdf`.
+Passing only `--root` is sufficient: title, subtitle, and cover baseline all come from `<root>/tools/book.json`, and the output is `build/Linux Kernel Internals.pdf`.
 
 The entry point can be invoked from any directory as long as `--root`, `--manifest`, and `--out` resolve correctly; all default paths are resolved relative to `--root`.
 
@@ -66,7 +66,7 @@ The entry point can be invoked from any directory as long as `--root`, `--manife
 `check-mermaid.mjs` extracts ```` ```mermaid ```` fenced blocks from Markdown and parses each raw source with `mermaid.parse()` in local Chrome (with no normalization):
 
 ```bash
-bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
+bun tools/pdf/check-mermaid.mjs *.md
 ```
 
 Exit code 0 means every fence parses under Mermaid 13; on failure it prints one `FAIL <file>:<line>: <error>` line per problem and exits 1. Both `validate.py --all --mermaid` and single-chapter `validate.py --mermaid <chapter>` invoke the same check internally.

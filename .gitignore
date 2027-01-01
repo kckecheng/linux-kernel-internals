@@ -15,11 +15,13 @@ __pycache__/
 # Isolated worktrees
 .worktrees/
 
-# Internal workspace metadata (not for publication)
+# Internal workspace metadata and engineering records (not for publication)
 .workbuddy/
+.superpowers/
+docs/superpowers/
 
 # PDF build tooling artifacts and dependencies
 tools/pdf/build/
 tools/pdf/tests/fixtures/mini-book/build/
 tools/pdf/node_modules/
-linux-kernel-internals/build/
+build/

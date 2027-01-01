@@ -14,9 +14,9 @@ internal 6.18 diff reference:
      to the chapters that cite them, and verify the design's section 4
      characteristics against the 7.4 tree.
 
-The report is written outside linux-kernel-internals/ so it never affects
-reader-facing publication checks.  It intentionally contains 6.18 references
-and repository-internal paths.
+The report is written outside the book root so it never affects reader-facing
+publication checks.  It intentionally contains 6.18 references and
+repository-internal paths.
 
 Usage:
     python tools/audit-7.4.py --baseline PATH

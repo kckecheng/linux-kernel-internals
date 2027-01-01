@@ -100,7 +100,7 @@ Final inventory: 34 root Markdown files (33 chapters plus this README). Total ch
 
 ## Building the PDF
 
-One-time prerequisites: Bun, Python 3 with PyMuPDF (`pip install pymupdf`), and Google Chrome (stable). Install the PDF tooling dependencies once from the repository root:
+One-time prerequisites: Bun, Python 3 with PyMuPDF (`pip install pymupdf`), and Google Chrome (stable). Install the PDF tooling dependencies once:
 
 ```bash
 cd tools/pdf
@@ -110,7 +110,12 @@ bun install
 Then build the book from the repository root:
 
 ```bash
-bun tools/pdf/build.mjs --root linux-kernel-internals
+bun tools/pdf/build.mjs --root .
 ```
 
-This writes `linux-kernel-internals/build/Linux Kernel Internals.pdf` (gitignored) and runs a PyMuPDF self-check on internal links, outline entries, and link-target integrity; the build reports the page count (the check only rejects an empty PDF). Mermaid diagrams are rendered to vector graphics as part of the build; if any diagram fails to render, the build aborts. To syntax-check all Mermaid fences beforehand, run `python linux-kernel-internals/tools/validate.py --all --mermaid` (see [Validation](#validation) for full source checks). For all build flags and troubleshooting, see [`tools/pdf/README.md`](../tools/pdf/README.md), the repository-internal PDF tooling guide.
+This writes `build/Linux Kernel Internals.pdf` (gitignored) and runs a PyMuPDF self-check on internal links, outline entries, and link-target integrity; the build reports the page count (the check only rejects an empty PDF). Mermaid diagrams are rendered to vector graphics as part of the build; if any diagram fails to render, the build aborts. To syntax-check all Mermaid fences beforehand, run `python tools/validate.py --all --mermaid` (see [Validation](#validation) for full source checks). For all build flags and troubleshooting, see [`tools/pdf/README.md`](tools/pdf/README.md), the repository-internal PDF tooling guide.
+
+## Repository layout
+
+- `*.md` — the book: 33 numbered chapters plus this README, which serves as the table of contents and entry point.
+- `tools/` — the whole-book validator (`tools/validate.py`), manifests and fixtures, and the PDF build tooling (`tools/pdf/`).
