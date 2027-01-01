@@ -59,14 +59,14 @@ test('renderBook throws on a missing heading anchor instead of reusing another a
   ]);
   const read = () => '# Chapter 1: First chapter\n## 1.1 A `section`: with colon\n## 1.2 Other section\n';
   expect(() => renderBook(chapters, config, incomplete, read))
-    .toThrow(/缺少标题锚点: 01-first-chapter\.md/);
+    .toThrow(/Missing heading anchor: 01-first-chapter\.md/);
 });
 
 test('renderBook throws when the manifest title differs from the source H1', () => {
   const mismatched = [{ ...chapters[0], title: 'Wrong title' }];
   const read = () => '# Chapter 1: First chapter\n';
   expect(() => renderBook(mismatched, config, anchorMap, read))
-    .toThrow(/清单标题与源 H1 不一致: 01-first-chapter\.md/);
+    .toThrow(/Manifest title disagrees with source H1: 01-first-chapter\.md/);
 });
 
 test('renderBook headingCount and internalLinkCount match the HTML', () => {
@@ -87,9 +87,9 @@ test('renderBook headingCount and internalLinkCount match the HTML', () => {
   const result = renderBook(chapters, config, localMap, read);
   const body = result.html.slice(result.html.indexOf('id="book-body"'));
 
-  // 标题页的 h1 不计入 headingCount，因此只在正文区段内计数 H1-H4。
+  // The title page h1 is excluded from headingCount, so count H1-H4 in the body only.
   expect(result.headingCount).toBe((body.match(/<h[1-4][ >]/g) ?? []).length);
-  // 正文改写链接与目录链接都以 <a href="#..."> 输出，合并计数。
+  // Body links and TOC links are both emitted as <a href="#..."> and counted together.
   expect(result.internalLinkCount).toBe((result.html.match(/<a href="#/g) ?? []).length);
   expect(result.headingCount).toBe(4);
   expect(result.internalLinkCount).toBe(4);
@@ -130,7 +130,7 @@ test('matchHeadingAnchors throws on a heading count mismatch', () => {
   const headings = scanHeadings('# Chapter 1: First chapter\n', 1);
   const anchorMap = new Map([['01-first-chapter.md', 'ch01']]);
   expect(() => matchHeadingAnchors(tokens, headings, anchorMap, chapters[0]))
-    .toThrow(/标题数量不一致/);
+    .toThrow(/Heading count mismatch/);
 });
 
 test('matchHeadingAnchors matches by exact slug rather than position', () => {
@@ -152,12 +152,12 @@ test('renderBook emits the Covers baseline line on the cover and no date placeho
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, withCovers, anchorMap, read);
   expect(html).toContain('<p class="book-covers">Covers Linux 7.4 (x86_64)</p>');
-  expect(html).not.toContain('日期');
+  expect(html).not.toContain('Date:');
 });
 
 test('renderBook omits the baseline line when covers is absent', () => {
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, config, anchorMap, read);
   expect(html).not.toContain('book-covers');
-  expect(html).not.toContain('日期');
+  expect(html).not.toContain('Date:');
 });

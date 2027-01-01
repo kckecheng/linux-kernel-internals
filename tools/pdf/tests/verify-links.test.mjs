@@ -1,4 +1,4 @@
-// verify.py 自检不变式：以唯一命名目标比对，而非原始链接注释数。
+// verify.py self-check invariant: compare unique named targets, not raw link annotation counts.
 
 import { test, expect, beforeAll } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -32,7 +32,7 @@ beforeAll(() => {
   const chapters = loadManifest(config.manifestPath);
   const read = file => readFileSync(join(config.root, file), 'utf8');
   const result = renderBook(chapters, config, buildAnchorMap(chapters, read), read);
-  // 独立提取 HTML 中 href="#..." 的唯一目标名，避免依赖被测实现。
+  // Independently extract unique href="#..." targets instead of relying on the implementation under test.
   const targets = [...new Set(
     [...result.html.matchAll(/href="#([^"]+)"/g)].map(match => match[1]),
   )];
@@ -44,7 +44,7 @@ beforeAll(() => {
 }, 180000);
 
 /**
- * @param {string[]} extra 附加参数
+ * @param {string[]} extra additional CLI arguments
  * @returns {{status: number|null, stdout: string, stderr: string}}
  */
 function runVerify(extra) {
@@ -59,13 +59,13 @@ function runVerify(extra) {
 test('verify.py passes self-check with the unique target count', () => {
   const r = runVerify(['--expected-links', String(uniqueCount), '--headings', '4']);
   expect(r.status).toBe(0);
-  expect(r.stdout).toContain('自检通过');
+  expect(r.stdout).toContain('Self-check passed');
 });
 
 test('verify.py rejects the raw annotation count as an invariant', () => {
   const r = runVerify(['--expected-links', String(rawCount), '--headings', '4']);
   expect(r.status).toBe(1);
-  expect(r.stderr).toContain('唯一目标数不符');
+  expect(r.stderr).toContain('Unique internal link target count mismatch');
 });
 
 test('verify.py passes when the explicit target set matches', () => {
@@ -75,13 +75,13 @@ test('verify.py passes when the explicit target set matches', () => {
     '--headings', '4',
   ]);
   expect(r.status).toBe(0);
-  expect(r.stdout).toContain('自检通过');
+  expect(r.stdout).toContain('Self-check passed');
 });
 
 test('verify.py accepts an explicit target set without --expected-links', () => {
   const r = runVerify(['--expected-targets', targetsFile, '--headings', '4']);
   expect(r.status).toBe(0);
-  expect(r.stdout).toContain('自检通过');
+  expect(r.stdout).toContain('Self-check passed');
 });
 
 test('verify.py rejects an explicit target set whose size contradicts --expected-links', () => {
@@ -91,7 +91,7 @@ test('verify.py rejects an explicit target set whose size contradicts --expected
     '--headings', '4',
   ]);
   expect(r.status).toBe(1);
-  expect(r.stderr).toContain('期望目标数与 --expected-links 不符');
+  expect(r.stderr).toContain('Expected target set size disagrees with --expected-links');
 });
 
 test('verify.py fails when the explicit target set differs from the PDF', () => {
@@ -102,5 +102,5 @@ test('verify.py fails when the explicit target set differs from the PDF', () => 
     '--headings', '4',
   ]);
   expect(r.status).toBe(1);
-  expect(r.stderr).toContain('目标集合不符');
+  expect(r.stderr).toContain('Internal link target set mismatch');
 });

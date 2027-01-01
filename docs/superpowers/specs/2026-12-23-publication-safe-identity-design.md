@@ -104,7 +104,7 @@ Vocabulary: chapter 1 (§1.1) names the baseline once as "the upstream Linux 6.1
 
 - `src/config.mjs`: new `--covers` value flag; read `<root>/tools/book.json` when present. Per field: CLI > book metadata > tool `book.config.json` > default. `BuildConfig` gains `covers` (string|null). Missing metadata file is fine; malformed or missing required field is an error naming the file.
 - Default output path stays `<root>/build/<title>.pdf` (`--out` still overrides): `build/Linux Kernel Internals.pdf`, with no version in the filename. 6.18 appears on the cover line only.
-- `src/render.mjs`: title page shows title, subtitle, then the baseline line `Covers Linux 6.18.x (x86_64)` (rendered as `Covers {covers}`). The `日期：____________` placeholder line is removed — it is an author fill-in and a Chinese string on an English cover. `<html lang="zh-CN">` is left alone in this pass (font-fallback risk across 490 pages).
+- `src/render.mjs`: title page shows title, subtitle, then the baseline line `Covers Linux 6.18.x (x86_64)` (rendered as `Covers {covers}`). The `Date: ____________` placeholder line is removed — it is an author fill-in and a Chinese string on an English cover. `<html lang="zh-CN">` is left alone in this pass (font-fallback risk across 490 pages).
 - `tools/pdf/README.md`: documents `tools/book.json` convention, `--covers`, the new default filename, and the new directory name in examples.
 
 ### 5.6 Tests
@@ -128,6 +128,6 @@ Vocabulary: chapter 1 (§1.1) names the baseline once as "the upstream Linux 6.1
 5. `--kernel-root` with `KERNEL_ROOT` env fallback, no baked default.
 6. Leak patterns as listed (drive-letter pattern anchored so `https://` never matches); tooling-file names forbidden in chapters but allowed in README (`tools/validate.py` is a legitimate reader instruction).
 7. The standalone `check-mermaid.mjs` command leaves the book README and stays in `tools/pdf/README.md`.
-8. Cover placeholder `日期：____________` is removed and the `Covers …` line takes its place; default artifact name is `<title>.pdf` — `Linux Kernel Internals.pdf` — with no version in the filename (user decision, 2026-12-23).
+8. Cover placeholder `Date: ____________` is removed and the `Covers …` line takes its place; default artifact name is `<title>.pdf` — `Linux Kernel Internals.pdf` — with no version in the filename (user decision, 2026-12-23).
 9. Historical docs and memory logs are not rewritten.
 10. The README's kernel-tree example path is `/path/to/linux`, not `/path/to/linux-6.18`, so the README itself passes the directory-name rule.

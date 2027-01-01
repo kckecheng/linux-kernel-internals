@@ -20,7 +20,7 @@
 - Validator kernel tree: `--kernel-root DIR` (env fallback `KERNEL_ROOT`, CLI wins), no baked default; a supplied path that is not a directory fails; omitted → path and symbol checks skipped and PASS lines carry `source=skipped` (else `source=checked`).
 - Historical records are never rewritten: `docs/superpowers/**`, `.workbuddy/memory/**`, `.superpowers/**` keep old names and paths.
 - No new dependencies. JS tests run with `bun test` from `tools/pdf`; Python via `python`.
-- Chinese for tool docs/comments in `tools/pdf/README.md` and `tools/pdf/src/*.mjs`; English comments in `validate.py`.
+- English for tool docs/comments in `tools/pdf/README.md` and `tools/pdf/src/*.mjs`, matching `validate.py` (later standardized from the original Chinese convention for publication).
 
 ## Review Focus
 
@@ -516,7 +516,7 @@ git commit -m "feat(validator): reject author-machine and repo-internal leaks"
 - Create: `tools/pdf/tests/fixtures/mini-book/tools/book.json`, `tools/pdf/tests/fixtures/meta-broken/tools/book.json`, `tools/pdf/tests/fixtures/meta-missing/tools/book.json`, `tools/pdf/tests/fixtures/meta-blank/tools/book.json`
 
 **Interfaces:**
-- Produces: `BuildConfig.covers: string | null`; `--covers` CLI flag; `readBookMeta(root) -> object` (private); field precedence CLI > `<root>/tools/book.json` > `tools/pdf/book.config.json` > default. Error texts: `书籍元数据解析失败: <path>（...）`, `书籍元数据应为 JSON 对象: <path>`, `书籍元数据缺少必填字段 <key>: <path>`, `书籍元数据字段 subtitle 必须为非空字符串: <path>`.
+- Produces: `BuildConfig.covers: string | null`; `--covers` CLI flag; `readBookMeta(root) -> object` (private); field precedence CLI > `<root>/tools/book.json` > `tools/pdf/book.config.json` > default. Error texts: `Failed to parse book metadata: <path> (...)`, `Book metadata must be a JSON object: <path>`, `Book metadata missing required field <key>: <path>`, `Book metadata field subtitle must be a non-empty string: <path>`.
 - Consumed by Task 8 (`config.covers` in render) and Task 9 (e2e default filename).
 
 - [ ] **Step 1: Create the fixture metadata files**
@@ -540,7 +540,7 @@ git commit -m "feat(validator): reject author-machine and repo-internal leaks"
 Append:
 
 ```js
-test('loadConfig 从 <root>/tools/book.json 读取书名、副标题与基线', () => {
+test('loadConfig reads title, subtitle and covers from <root>/tools/book.json', () => {
   const cfg = loadConfig(['--root', 'tests/fixtures/mini-book']);
   expect(cfg.title).toBe('Mini Book');
   expect(cfg.subtitle).toBe('A Fixture Guide');
@@ -548,7 +548,7 @@ test('loadConfig 从 <root>/tools/book.json 读取书名、副标题与基线', 
   expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Mini Book.pdf');
 });
 
-test('命令行参数优先于 book.json，未覆盖字段仍取 book.json', () => {
+test('CLI arguments take precedence over book.json while unspecified fields fall back to it', () => {
   const cfg = loadConfig(['--root', 'tests/fixtures/mini-book', '--title', 'Other', '--covers', 'Other Covers']);
   expect(cfg.title).toBe('Other');
   expect(cfg.covers).toBe('Other Covers');
@@ -556,7 +556,7 @@ test('命令行参数优先于 book.json，未覆盖字段仍取 book.json', () 
   expect(cfg.outPath).toBe('tests/fixtures/mini-book/build/Other.pdf');
 });
 
-test('没有 book.json 的书稿根目录退回旧默认值', () => {
+test('book root without book.json falls back to legacy defaults', () => {
   const cfg = loadConfig(['--root', 'no-such-book']);
   expect(cfg.title).toBe('no-such-book');
   expect(cfg.subtitle).toBe(null);
@@ -564,13 +564,13 @@ test('没有 book.json 的书稿根目录退回旧默认值', () => {
   expect(cfg.outPath).toBe('no-such-book/build/no-such-book.pdf');
 });
 
-test('book.json 缺少必填字段或为空值时抛错并指明文件', () => {
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/缺少必填字段 covers: .*book\.json/);
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/缺少必填字段 covers: .*book\.json/);
+test('book.json throws on missing or blank required fields and names the file', () => {
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/missing required field covers: .*book\.json/);
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/missing required field covers: .*book\.json/);
 });
 
-test('book.json 解析失败时抛错并指明文件', () => {
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/书籍元数据解析失败: .*book\.json/);
+test('book.json throws on parse failure and names the file', () => {
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/Failed to parse book metadata: .*book\.json/);
 });
 ```
 
@@ -581,12 +581,12 @@ Expected: the five new tests fail (title missing / covers undefined / missing-fi
 
 - [ ] **Step 4: Implement in `src/config.mjs`**
 
-- Typedef: add `@property {string|null} covers 封面基线行取值（如 Linux 6.18.x (x86_64)）`.
+- Typedef: add `@property {string|null} covers cover baseline line (e.g. Linux 6.18.x (x86_64))`.
 - `VALUE_FLAGS`: add `['--covers', 'covers']`.
 - Add helper:
 
 ```js
-// 读取 <root>/tools/book.json（可选）；缺必填字段或解析失败时抛错并指明文件。
+// Read optional <root>/tools/book.json; name the file on parse errors or missing fields.
 function readBookMeta(root) {
   const metaPath = joinPosix(root, 'tools', 'book.json');
   if (!existsSync(metaPath)) return {};
@@ -594,18 +594,18 @@ function readBookMeta(root) {
   try {
     parsed = JSON.parse(readFileSync(metaPath, 'utf8'));
   } catch (error) {
-    throw new Error(`书籍元数据解析失败: ${metaPath}（${error.message}）`);
+    throw new Error(`Failed to parse book metadata: ${metaPath} (${error.message})`);
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`书籍元数据应为 JSON 对象: ${metaPath}`);
+    throw new Error(`Book metadata must be a JSON object: ${metaPath}`);
   }
   for (const key of ['title', 'covers']) {
     if (typeof parsed[key] !== 'string' || parsed[key].trim() === '') {
-      throw new Error(`书籍元数据缺少必填字段 ${key}: ${metaPath}`);
+      throw new Error(`Book metadata missing required field ${key}: ${metaPath}`);
     }
   }
   if (parsed.subtitle !== undefined && (typeof parsed.subtitle !== 'string' || parsed.subtitle.trim() === '')) {
-    throw new Error(`书籍元数据字段 subtitle 必须为非空字符串: ${metaPath}`);
+    throw new Error(`Book metadata field subtitle must be a non-empty string: ${metaPath}`);
   }
   return parsed;
 }
@@ -652,26 +652,26 @@ git commit -m "feat(pdf): read title, subtitle and covers from tools/book.json"
 Append:
 
 ```js
-test('renderBook 在封面输出 Covers 基线行且不再输出日期占位符', () => {
+test('renderBook emits the Covers baseline line on the cover and no date placeholder', () => {
   const withCovers = { ...config, covers: 'Linux 6.18.x (x86_64)' };
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, withCovers, anchorMap, read);
   expect(html).toContain('<p class="book-covers">Covers Linux 6.18.x (x86_64)</p>');
-  expect(html).not.toContain('日期');
+  expect(html).not.toContain('Date:');
 });
 
-test('renderBook 在没有 covers 时不输出基线行', () => {
+test('renderBook omits the baseline line when covers is absent', () => {
   const read = () => '# Chapter 1: First chapter\n';
   const { html } = renderBook(chapters, config, anchorMap, read);
   expect(html).not.toContain('book-covers');
-  expect(html).not.toContain('日期');
+  expect(html).not.toContain('Date:');
 });
 ```
 
 - [ ] **Step 2: Run the tests to watch them fail**
 
 Run: `cd tools/pdf && bun test tests/render.test.mjs`
-Expected: both new tests fail (no `book-covers`; `日期` still present).
+Expected: both new tests fail (no `book-covers`; `Date:` still present).
 
 - [ ] **Step 3: Implement in `src/render.mjs`**
 
@@ -721,7 +721,7 @@ git commit -m "feat(pdf): print the Covers baseline line on the title page"
 Append:
 
 ```js
-test('仅凭 --root 构建时产物为 <title>.pdf 且封面含标题、副标题与 Covers 基线', () => {
+test('build with only --root outputs <title>.pdf with title, subtitle and Covers line on the cover', () => {
   const defaultOut = join(root, 'build', 'Mini Book.pdf');
   rmSync(defaultOut, { force: true });
 
@@ -743,7 +743,7 @@ test('仅凭 --root 构建时产物为 <title>.pdf 且封面含标题、副标�
   expect(text.stdout).toContain('Mini Book');
   expect(text.stdout).toContain('A Fixture Guide');
   expect(text.stdout).toContain('Covers Fixture 6.0 (fixture)');
-  expect(text.stdout).not.toContain('日期');
+  expect(text.stdout).not.toContain('Date:');
 }, 180000);
 ```
 
@@ -757,16 +757,16 @@ Expected: 3 pass (the existing two plus the new one).
 - Parameter table: after the `--subtitle` row add
 
 ```
-| `--covers <str>` | 否 | 封面基线行取值，渲染为 `Covers <str>`；默认取 `<root>/tools/book.json` 的 `covers` |
+| `--covers <str>` | No | Cover baseline line, rendered as `Covers <str>`; defaults to `covers` in `<root>/tools/book.json` |
 ```
 
-- Precedence sentence: change to `书名、副标题与封面基线取值优先级：命令行参数 > <root>/tools/book.json > book.config.json > 默认值。`
-- Add a short subsection before "### 本书示例":
+- Precedence sentence: change to `Precedence for title, subtitle and cover baseline: CLI > <root>/tools/book.json > book.config.json > defaults.`
+- Add a short subsection before "### Example for this book":
 
 ````markdown
-### 书稿元数据 `tools/book.json`
+### Book metadata: `tools/book.json`
 
-书稿可在 `<root>/tools/book.json` 放置元数据，作为书名、副标题与基线行的默认来源：
+A book may place metadata in `<root>/tools/book.json` as the default source for its title, subtitle and baseline line:
 
 ```json
 {
@@ -776,13 +776,13 @@ Expected: 3 pass (the existing two plus the new one).
 }
 ```
 
-`title` 与 `covers` 为必填非空字符串，`subtitle` 可选。缺少必填字段或解析失败时构建报错并指明文件；没有该文件时退回旧默认值（书名取书稿根目录名）。默认产物为 `<root>/build/<title>.pdf`，文件名不带版本号。
+`title` and `covers` are required non-empty strings; `subtitle` is optional. A missing required field or parse error aborts the build and names the file; without the file, legacy defaults apply (title taken from the book root directory name). Default output is `<root>/build/<title>.pdf`, with no version suffix.
 ````
 
-- Replace the "本书示例" block with:
+- Replace the "Example for this book" block with:
 
 ````markdown
-### 本书示例
+### Example for this book
 
 ```bash
 cd tools/pdf
@@ -790,7 +790,7 @@ python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-r
 bun run build.mjs --root ../../linux-kernel-internals
 ```
 
-只传 `--root` 即可：书名、副标题与封面基线均来自 `<root>/tools/book.json`，产物为 `linux-kernel-internals/build/Linux Kernel Internals.pdf`。
+Passing only `--root` is sufficient: title, subtitle and cover baseline all come from `<root>/tools/book.json`, and the output is `linux-kernel-internals/build/Linux Kernel Internals.pdf`.
 ````
 
 - [ ] **Step 4: Verify**
@@ -829,7 +829,7 @@ Expected: exit 1, publication reasons only.
 - [ ] **Step 2: Real PDF build with defaults**
 
 Run from `tools/pdf`: `bun run build.mjs --root ../../linux-kernel-internals`
-Expected: `构建完成: ../../linux-kernel-internals/build/Linux Kernel Internals.pdf`; self-check (verify.py) passes; the directory contains only this one PDF.
+Expected: `Build complete: ../../linux-kernel-internals/build/Linux Kernel Internals.pdf`; self-check (verify.py) passes; the directory contains only this one PDF.
 
 Confirm the cover with:
 
@@ -837,14 +837,14 @@ Confirm the cover with:
 python -c "import pymupdf; print(pymupdf.open(r'../../linux-kernel-internals/build/Linux Kernel Internals.pdf')[0].get_text())"
 ```
 
-Expected output contains `Linux Kernel Internals`, `A Source-Grounded Guide`, `Covers Linux 6.18.x (x86_64)`, and no `日期`.
+Expected output contains `Linux Kernel Internals`, `A Source-Grounded Guide`, `Covers Linux 6.18.x (x86_64)`, and no `Date:`.
 
 - [ ] **Step 3: Archive the design and plan**
 
 ```bash
 cd D:/UTLK
 git add docs/superpowers/specs/2026-12-23-publication-safe-identity-design.md docs/superpowers/plans/2026-12-23-publication-safe-identity.md
-git commit -m "docs: 归档公开化身份设计文档与实施计划"
+git commit -m "docs: archive publication-safe identity design and implementation plan"
 ```
 
 - [ ] **Step 4: Final check**

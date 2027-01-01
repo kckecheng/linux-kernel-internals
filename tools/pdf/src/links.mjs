@@ -1,23 +1,23 @@
-// 交叉引用改写：把章节内的 .md 链接替换为指向 PDF 内部锚点的链接。
+// Cross-reference rewriting: replace .md links with PDF internal anchors.
 
-// 匹配 Markdown 行内链接 [text](target)，text 按原样保留。
+// Match Markdown inline links [text](target), preserving text verbatim.
 const LINK_PATTERN = /\[([^\]]*)\]\(([^)]*)\)/g;
-// 以协议（scheme:）或 / 开头的目标视为外部或根路径链接，不参与改写。
+// Targets starting with a URI scheme or / are external or root-relative and left untouched.
 const EXTERNAL_TARGET = /^(?:[a-z][a-z0-9+.-]*:|\/)/i;
-// 行内代码跨度：以等长的反引号串成对界定，内含反引号时也能正确配对。
+// Inline code spans: matched backtick runs of equal length, including embedded backticks.
 const INLINE_CODE = /(`+)([\s\S]*?)\1/g;
-// 围栏起始：行首最多三个空格后接三个以上反引号或波浪号。
+// Fence open: up to three leading spaces, then three or more backticks or tildes.
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
-// 围栏闭合：同种字符、长度不短于开栏，且该行余下部分只有空白。
+// Fence close: same marker, at least as long as the opener, followed only by whitespace.
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 
 /**
- * 改写一段普通文本（已排除行内代码跨度）中的链接。
- * @param {string} segment 普通文本片段
- * @param {string} file 源文件标识，仅用于错误定位
- * @param {number} lineNumber 从 1 开始的行号
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @returns {string} 改写后的片段
+ * Rewrite links in a prose segment (inline code spans already excluded).
+ * @param {string} segment prose segment
+ * @param {string} file source file identifier, used only in errors
+ * @param {number} lineNumber 1-based line number
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @returns {string} rewritten segment
  */
 function rewriteSegment(segment, file, lineNumber, anchorMap) {
   return segment.replace(LINK_PATTERN, (full, text, target) => {
@@ -29,13 +29,13 @@ function rewriteSegment(segment, file, lineNumber, anchorMap) {
 
     const anchor = anchorMap.get(target);
     if (anchor === undefined) {
-      throw new Error(`无法解析链接目标: ${file}:${lineNumber}（${target}）`);
+      throw new Error(`Unable to resolve link target: ${file}:${lineNumber} (${target})`);
     }
     return `[${text}](#${anchor})`;
   });
 }
 
-// 改写单行：行内代码跨度原样保留，只处理其余 prose 片段。
+// Rewrite one line: keep inline code spans verbatim, process only prose segments.
 function rewriteLine(line, file, lineNumber, anchorMap) {
   let result = '';
   let cursor = 0;
@@ -50,12 +50,13 @@ function rewriteLine(line, file, lineNumber, anchorMap) {
 }
 
 /**
- * 改写 markdown 中指向 .md（可带 #片段）的相对链接为 #<锚点>。
- * 围栏代码块与行内代码跨度内的文本原样保留；无法解析的目标抛出含源文件与行号的错误。
- * @param {string} markdown 章节 Markdown 文本
- * @param {string} file 源文件标识，仅用于错误定位
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @returns {string} 改写后的 Markdown
+ * Rewrite relative .md links (optionally with #fragment) to #<anchor>.
+ * Fenced code blocks and inline code spans are preserved; unresolvable targets
+ * throw an error naming the source file and line number.
+ * @param {string} markdown chapter Markdown text
+ * @param {string} file source file identifier, used only in errors
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @returns {string} rewritten Markdown
  */
 export function rewriteLinks(markdown, file, anchorMap) {
   const lines = String(markdown).split('\n');

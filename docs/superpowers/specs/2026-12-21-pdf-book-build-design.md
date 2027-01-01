@@ -1,119 +1,119 @@
-# 设计方案：将 Linux 6.18 Internals 文档构建为单本 PDF
+# Design: Build the Linux 6.18 Internals documents into a single PDF
 
 Date: 2026-12-21
-Status: 待用户批准
+Status: Pending user approval
 
-## 意图与原因
+## Intent and rationale
 
-现有的 `linux-kernel-internals-6.18/` 目录是一套 31 章的 Markdown 书稿，已有稳定的结构校验器和清单文件，但缺少把书稿打包成可长期阅读的单一 PDF 的手段。用户的新需求是提供脚本，把这套书稿构建成一本 PDF 书，并且书内要有可用于导航全书的目录（TOC）。用户随后确认：目录必须是 PDF 内部可用的，不是只在构建时存在的索引；章内交叉引用如果在 PDF 中也能点击则更好。
+The existing `linux-kernel-internals-6.18/` directory is a 31-chapter Markdown book with a stable structural validator and manifest, but no way to package it into a single durable PDF. The user needs a script that builds this book as a PDF with a usable in-PDF table of contents (TOC). The user further confirmed that the TOC must be functional inside the PDF, not merely a build-time index, and that clickable cross-references are preferred.
 
-因此本项目的产物是**构建脚本**，不是新的书稿内容。脚本必须可重复运行：章节修改后重新运行即可得到更新后的 PDF，无需手工步骤。
+The deliverable is therefore the **build script**, not new book content. It must be repeatable: re-running after chapter edits produces an updated PDF with no manual steps.
 
-## 受众与阅读契约
+## Audience and reading contract
 
-使用者是本书作者本人（本机环境），在 Windows + Git Bash 下运行脚本。读者是书的受众，即熟悉 C 与 Unix 语义的系统程序员与内核贡献者；他们通过 PDF 阅读器内的目录、书签和交叉引用来定位内容。正文仍为英文，x86_64 范围与 Linux 6.18 基线保持不变。
+The operator is the book author on the local Windows + Git Bash environment. Readers are systems programmers and kernel contributors familiar with C and Unix semantics, navigating via the PDF reader's TOC, bookmarks and cross-references. Body text stays in English, with the x86_64 scope and Linux 6.18 baseline unchanged.
 
-## 目标
+## Goals
 
-1. 提供一条命令即可完成的构建流程，从 31 章 Markdown 生成单一 PDF 文件。
-2. PDF 以生成的最小标题页与可点击目录页开场，目录按现有「部分 → 章 → 节」层级组织，能从目录跳到任意章节或小节。
-3. PDF 阅读器的书签/大纲面板按章节标题层级生成，目录页关闭时仍可导航。
-4. 书稿中 31 章现有的 834 个 `.md` 交叉引用链接重写为 PDF 内部链接，点击后跳转到目标章节或小节。
-5. 79 个 Mermaid 图在 PDF 中渲染为实际图形，而不是代码块或空白。
-6. 源 Markdown 文件、`tools/validate.py` 与 `tools/chapters.json` 均不修改。
-7. 构建过程对错误采取显式失败：清单缺章、链接无法解析、Mermaid 渲染失败都必须中止并报告位置，禁止静默产出残缺 PDF。
-8. 脚本可复用：书稿根目录、清单路径、输出路径与标题页信息通过命令行参数或配置文件提供，不在脚本中写死本书的文件名、章节数或书名；对任何遵循同一清单格式与 Markdown 约定的书稿都能运行。
+1. Provide a one-command build pipeline producing a single PDF from 31 Markdown chapters.
+2. Open the PDF with a minimal generated title page and clickable TOC organized as "Part → Chapter → Section", able to jump to any chapter or subsection.
+3. Generate the PDF reader's bookmark/outline panel from the heading hierarchy so navigation works even with the TOC page closed.
+4. Rewrite the 834 existing `.md` cross-reference links across the 31 chapters as PDF internal links that jump to the target chapter or section.
+5. Render the 79 Mermaid diagrams as actual graphics rather than code blocks or blanks.
+6. Leave source Markdown files, `tools/validate.py` and `tools/chapters.json` unmodified.
+7. Fail explicitly: missing manifest chapters, unresolvable links and Mermaid rendering errors must abort with a location report; never emit a silently incomplete PDF.
+8. Reusable: supply book root, manifest path, output path and title-page info via CLI or config; never hard-code this book's filenames, chapter count or title; the tool must run on any book following the same manifest format and Markdown conventions.
 
-## 非目标
+## Non-goals
 
-- 不做书末的字母顺序术语索引；用户明确表示需要的是 TOC。
-- 不生成交互式 HTML 书、EPUB 或其他格式。
-- 不修改任何章节正文，不调整章节顺序或分卷。
-- 不安装 TeX 发行版或 pandoc。
-- 不依赖构建时联网；依赖只在一次性安装阶段获取。
-- 不把生成的 PDF 纳入 git 版本控制。
+- No alphabetical glossary index at the end; the user explicitly asked for a TOC.
+- No interactive HTML book, EPUB or other formats.
+- Do not edit chapter prose, reorder chapters or split volumes.
+- Do not install a TeX distribution or pandoc.
+- No network access at build time; dependencies are fetched only during one-time setup.
+- Do not commit the generated PDF to git.
 
-## 约束
+## Constraints
 
-- 本机已具备：Chrome 与 Edge、Playwright 浏览器缓存、Node 22、Bun、Python 3.13 与 PyMuPDF（`fitz`）。
-- 本机不具备：pandoc、任何 TeX 引擎、Python Markdown 库、Python Playwright 包、`mermaid-cli`、Graphviz。
-- 书稿规模：31 章 + README，约 33.2 万词，79 个 Mermaid 代码块，866 个指向 `.md` 的链接。
-- 章节顺序与部分归属以 `tools/chapters.json` 为唯一事实来源；章标题的显示文本取源文件的 H1（形如 `# Chapter 1: Architecture overview`），小节标题取源文件的 `## N.M` / `### N.M.K`。清单中的 `title` 字段用于清单一致性校验（去掉 `Chapter N:` 前缀后应匹配），不用于覆盖 PDF 中的显示文本。
-- `README.md` 不进入 PDF 正文。它包含重复的目录、面向维护者的构建说明，其「如何阅读」与概念主干内容已在第 1 章承担，因此 PDF 改为由脚本生成最小标题页与目录页，正文为清单中的 31 章。正则链接改写范围为 31 章的 834 个 `.md` 链接，README 中的 32 个不在范围内。
-- 包管理遵循用户约定：npm 包一律通过 Bun 安装。
+- Available locally: Chrome and Edge, Playwright browser cache, Node 22, Bun, Python 3.13 and PyMuPDF (`fitz`).
+- Not available locally: pandoc, any TeX engine, Python Markdown library, Python Playwright package, `mermaid-cli`, Graphviz.
+- Book size: 31 chapters + README, ~332,000 words, 79 Mermaid code blocks, 866 links to `.md` files.
+- `tools/chapters.json` is the single source of truth for chapter order and part membership; displayed chapter titles come from source H1s (e.g. `# Chapter 1: Architecture overview`) and section titles from `## N.M` / `### N.M.K`. The manifest `title` field is used for consistency validation (must match after stripping the `Chapter N:` prefix), not to override displayed text.
+- `README.md` is excluded from the PDF body: it duplicates the TOC, contains maintainer-oriented build notes, and its reading guide and concept spine are covered in Chapter 1. The script generates a minimal title page and TOC instead, with the 31 manifest chapters as the body. Regex link rewriting covers the 834 `.md` links in those chapters; the 32 links in README are out of scope.
+- Package management follows the user convention: install all npm packages through Bun.
 
-## 方案
+## Options
 
-### 方案 A — HTML 中间产物 + Chrome 打印（选定）
+### Option A — HTML intermediate + Chrome printing (selected)
 
-一个构建脚本读取 `chapters.json`，按清单顺序拼接 31 章并转换为 HTML；为标题生成锚点，把 `.md` 链接改写为 PDF 内部锚点链接；注入本地 mermaid.js 让图在浏览器中渲染；生成 TOC 页；最后由 Playwright 驱动 Chrome 打印为 PDF。Chrome 从标题层级生成书签大纲，目录页提供可见的点击导航。
+One build script reads `chapters.json`, concatenates the 31 chapters in manifest order and converts them to HTML; generates heading anchors, rewrites `.md` links to PDF internal anchors; injects local mermaid.js to render diagrams in the browser; generates a TOC page; finally prints to PDF via Playwright driving Chrome. Chrome derives the bookmark outline from the heading hierarchy and the TOC page provides visible clickable navigation.
 
-权衡：复用本机已有工具，对链接、锚点与分页有直接控制，源 Markdown 不动。代价是需要一次性安装 mermaid.js 与 Markdown 解析库，并需要调试 CSS 分页以容纳 79 张图和 33 万词。
+Trade-off: reuses existing local tools, gives direct control over links, anchors and pagination, and leaves source Markdown untouched. Cost: one-time installation of mermaid.js and a Markdown parser, plus CSS pagination tuning for 79 diagrams and ~330,000 words.
 
-### 方案 B — Pandoc + LaTeX
+### Option B — Pandoc + LaTeX
 
-排版质量最高，TOC 与书签机制成熟。权衡：需要安装 GB 级 TeX 发行版，Mermaid 过滤器仍依赖 Node，跨文件链接仍需同样的拼接与改写工作。为了输出一个 PDF 而引入四套工具，成本明显偏高。
+Best typographic quality with mature TOC and bookmark machinery. Trade-off: requires a multi-GB TeX distribution, the Mermaid filter still depends on Node, and cross-file links need the same concatenation and rewriting work. Introducing four toolchains for one PDF is disproportionate.
 
-### 方案 C — 纯 Python + PyMuPDF
+### Option C — Pure Python + PyMuPDF
 
-无新增依赖，能直接控制书签和链接。权衡：PyMuPDF 没有 Markdown 排版引擎，分页、样式和 Mermaid 渲染都必须手写，在本书规模下脆弱且维护成本高。
+No new dependencies and direct control over bookmarks and links. Trade-off: PyMuPDF has no Markdown layout engine, so pagination, styling and Mermaid rendering must be hand-built — fragile and costly to maintain at this book's scale.
 
-### 变体 — Sphinx
+### Variant — Sphinx
 
-Sphinx 自身未安装，且其原生输入是 reStructuredText，需要 MyST 解析现有 Markdown；PDF 输出仍走 LaTeX；Mermaid 扩展仍依赖 Node。它的 TOC 与交叉引用 machinery 很成熟，但对于「只要一个 PDF」的需求，是在方案 B 之上再加一层，而不是减少工具。
+Sphinx is not installed, its native input is reStructuredText (requiring MyST for the existing Markdown), PDF output still goes through LaTeX, and Mermaid extensions still depend on Node. Its TOC and cross-reference machinery is mature, but for "just one PDF" it adds a layer on top of Option B rather than reducing tooling.
 
-**结论**：选择方案 A。它是唯一在现有工具条件下同时覆盖 TOC、书签、交叉引用与 Mermaid 的路径。
+**Conclusion:** Choose Option A. It is the only path that covers TOC, bookmarks, cross-references and Mermaid with the tools already available.
 
-## 已决定的实现方式
+## Decided implementation
 
-### 构建脚本与技术栈
+### Build script and tech stack
 
-新建 `tools/pdf/` 目录，包含 `package.json`（通过 Bun 安装并锁定 `playwright`、`mermaid`、`markdown-it` 的精确版本）、`build.mjs` 构建脚本、以及本地 vendored 的 mermaid 浏览器包。采用 Node/Bun 单一技术栈，理由：mermaid 本身是 JS 库，本地化部署自然；Playwright 的 Node API 可直接调用已安装的 Chrome；`markdown-it` 能覆盖书稿使用的语法；同时不触碰现有 Python 校验器。若实施者发现 Python 路线能同样可靠地满足全部目标，可在设计范围内提出替换，但需说明理由。
+Create `tools/pdf/` with `package.json` (exact versions of `playwright`, `mermaid` and `markdown-it` installed via Bun), the `build.mjs` entry point and a locally vendored Mermaid browser bundle. Use a single Node/Bun stack because Mermaid is a JS library, Playwright's Node API can drive the installed Chrome, `markdown-it` covers the book's syntax, and the existing Python validator stays untouched. If the implementer finds a Python route equally reliable, they may propose a replacement with justification.
 
-### 可复用性接口
+### Reusability interface
 
-- 脚本提供命令行入口，至少接受：书稿根目录（必填）、清单路径（默认 `<根目录>/tools/chapters.json`）、输出路径（默认 `<根目录>/build/<书名>.pdf`）、书名与副标题（默认从清单或配置推导）。
-- 章节顺序、标题、部分归属与每章文件名全部来自清单；脚本不得出现形如 `01-architecture-overview.md` 或 `31` 的硬编码。
-- 标题页文本、页脚文案等可配置项集中在一个可选配置文件（如 `tools/pdf/book.config.json`），未提供时使用合理默认值。
-- 标题 slug 算法、锚点命名、链接改写规则对任何书稿一致，不依赖本书的具体内容。
-- 对本书的调用方式写入 `tools/pdf/README.md` 或书稿 README，作为复用示例；样例命令指向本书路径，但脚本本身与路径解耦。
+- Provide a CLI entry accepting at least: book root (required), manifest path (default `<root>/tools/chapters.json`), output path (default `<root>/build/<title>.pdf`), title and subtitle (derived from manifest or config by default).
+- Chapter order, titles, part membership and filenames all come from the manifest; no hard-coded strings such as `01-architecture-overview.md` or `31` in scripts.
+- Centralize configurable title-page text, footer wording and similar values in one optional config file (e.g. `tools/pdf/book.config.json`), falling back to sensible defaults.
+- Heading slug algorithm, anchor naming and link rewriting rules are uniform for any book, independent of this book's content.
+- Document the invocation for this book in `tools/pdf/README.md` or the book README as a reuse example; sample commands point to this book, while the scripts stay path-independent.
 
-### 锚点与链接改写
+### Anchors and link rewriting
 
-- 为每章分配稳定锚点（形如 `ch01`），为每个标题按明确规则生成全局唯一 slug，建立「文件 + 标题 → 锚点」映射表。
-- 遍历书稿中全部 `.md` 链接（含带 `#片段` 的形式），按映射表重写为 `#锚点`。
-- 任何无法解析的链接目标或片段都记录为错误并中止构建，错误输出包含源文件与行号。
-- 校验器现有的 manifest 链接检查逻辑可作为解析规则的参考，但不修改校验器本身。
-- 目录与书签标签取源标题文本；清单 `title` 仅用于一致性校验（见「约束」），两者不一致时中止构建并报告，避免悄悄选择其一。
+- Assign a stable anchor per chapter (e.g. `ch01`) and a globally unique slug per heading by explicit rules, building a "(file + heading) → anchor" map.
+- Traverse all `.md` links in the book (including `#fragment` forms) and rewrite them to `#anchor` via the map.
+- Record any unresolvable link target or fragment as an error and abort the build, reporting the source file and line number.
+- The validator's existing manifest link checks may inform parsing rules, but the validator itself must not be modified.
+- TOC and bookmark labels come from source heading text; manifest `title` is used only for consistency validation (see "Constraints"), aborting with a report on mismatch rather than silently choosing one.
 
-### TOC 与书签
+### TOC and bookmarks
 
-- PDF 首页生成可见目录，层级为「部分 → 章 → 一级节（`## N.M`）」，每项为可点击链接。是否展开到二级节（`### N.M.K`）由实施者根据成品页数判断，但目录不得长到失去导航价值。
-- Chrome 从 `h1`/`h2`/`h3` 标题自动生成 PDF 书签大纲，作为目录页之外的第二导航路径。
-- 目录页码：优先在 PDF 生成后用 PyMuPDF 从内部链接目标解析物理页码并回填；若该回填不稳定，则省略页码但保留可点击链接与书签，不得展示错误页码。此为实现细节上的裁量点。
+- Generate a visible TOC at the front of the PDF with hierarchy "Part → Chapter → first-level section (`## N.M`)", each entry a clickable link. Whether to expand to `### N.M.K` is left to the implementer based on final page count, but the TOC must not become too long to navigate.
+- Chrome generates the PDF bookmark outline from `h1`/`h2`/`h3` headings as a second navigation path alongside the TOC page.
+- TOC page numbers: prefer resolving physical page numbers from internal link targets with PyMuPDF after PDF generation and backfilling them; if backfilling is unstable, omit page numbers while keeping clickable links and bookmarks — never display wrong page numbers. Implementer discretion.
 
-### Mermaid 渲染
+### Mermaid rendering
 
-- vendored 固定版本的 mermaid ESM 包，构建时注入 HTML，避免使用 CDN。
-- 等待所有 Mermaid 块完成渲染（例如检查 `data-processed` 标记）后再打印 PDF；超时或渲染报错即中止构建。
-- 图的 SVG 需限制最大宽度并按比例缩放，避免溢出页面。
+- Vendor a pinned Mermaid ESM bundle and inject it into HTML at build time, avoiding CDN use.
+- Wait until all Mermaid blocks have rendered (e.g. checking `data-processed`) before printing; abort on timeout or render error.
+- Constrain diagram SVG max-width and scale proportionally to prevent page overflow.
 
-### 排版与输出
+### Layout and output
 
-- A4 页面、适中页边距、页脚显示页码；每章强制分页，使章节边界清晰。
-- 使用系统字体栈，不引入外部字体；代码块使用等宽字体；不做语法高亮。
-- 输出文件为 `tools/pdf/build/linux-kernel-internals-6.18.pdf`，作为生成物不纳入 git；在 `.gitignore` 中增加相应条目。
+- A4 pages, moderate margins, page numbers in the footer; forced page break before each chapter for clear boundaries.
+- Use a system font stack with no external fonts; monospace for code blocks; no syntax highlighting.
+- Output `tools/pdf/build/linux-kernel-internals-6.18.pdf` as a generated artifact excluded from git; add the corresponding `.gitignore` entry.
 
-### 验证
+### Verification
 
-- 构建前要求 `tools/validate.py --all` 通过。
-- 构建后自检：PDF 可打开、页数大于零、书签覆盖全部 31 章及全部生成的标题层级（从 PDF 实际大纲读取并核对，不写死数量）、内部链接数量与源 Markdown 链接总量一致（允许重复链接映射到同一目标锚点，但每个链接实例都必须可解析）。
-- 至少人工抽查一次：目录跳转、书内交叉引用跳转、Mermaid 图显示。
-- 可复用性验证：用一个最小的临时书稿（含自有清单、少量章节、至少一个 `.md` 链接与一个 Mermaid 块）以不同路径运行脚本，确认无需改动脚本即可生成正确 PDF；该临时书稿仅用于验证，不纳入版本控制。
+- Require `tools/validate.py --all` to pass before building.
+- Post-build self-check: the PDF opens, page count is positive, bookmarks cover all 31 chapters and all generated heading levels (verified against the actual PDF outline, never hard-coded), and the internal link count matches the total source Markdown link count (multiple links may map to the same anchor, but every link instance must resolve).
+- Spot-check at least once: TOC jumps, in-book cross-reference jumps and Mermaid diagram rendering.
+- Reusability verification: run the script from a different path against a minimal temporary book (own manifest, a few chapters, at least one `.md` link and one Mermaid block) and confirm a correct PDF without changing the script; keep this fixture out of version control.
 
-## 留待实施者的细节
+## Details deferred to the implementer
 
-- 具体 CSS 数值、字体栈、页边距与分页规则。
-- mermaid 精确版本号、标题 slug 算法与目录展开层级。
-- 目录页码回填是否采用及其实现方式。
-- 错误报告的输出格式与退出码约定。
+- Concrete CSS values, font stack, margins and pagination rules.
+- Exact Mermaid version, heading slug algorithm and TOC expansion depth.
+- Whether to backfill TOC page numbers and how.
+- Error report format and exit-code conventions.

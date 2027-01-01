@@ -3,7 +3,7 @@ import { extractMermaidBlocks, parseMermaidBlocks } from '../src/mermaid-parse.m
 
 test('extractMermaidBlocks extracts only mermaid fences and records start lines', () => {
   const md = [
-    '# 标题',
+    '# Heading',
     '',
     '```mermaid',
     'flowchart TD',

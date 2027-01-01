@@ -17,7 +17,7 @@ test('scanHeadings captures four heading levels and generates unique anchors', (
 
 test('scanHeadings throws on duplicate slugs', () => {
   const md = '## 6.1 Same\n## 6.1 Same\n';
-  expect(() => scanHeadings(md, 6)).toThrow(/重复标题/);
+  expect(() => scanHeadings(md, 6)).toThrow(/Duplicate heading/);
 });
 
 test('buildAnchorMap resolves keys with fragments', () => {

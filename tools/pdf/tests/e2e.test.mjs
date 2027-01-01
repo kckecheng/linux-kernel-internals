@@ -1,4 +1,4 @@
-// 复用性端到端测试：以不同书稿根目录运行构建入口，并对真实 PDF 独立运行自检。
+// Reusability end-to-end tests: run the build entry for a different book root and independently self-check the PDF.
 
 import { test, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -9,15 +9,15 @@ import { loadConfig, loadManifest } from '../src/config.mjs';
 import { buildAnchorMap } from '../src/headings.mjs';
 import { renderBook } from '../src/render.mjs';
 
-// 测试文件位于 tools/pdf/tests/，向上两级即工具目录；所有路径据此解析，
-// 不依赖执行 bun test 时所在的工作目录。
+// This file lives in tools/pdf/tests/; go up two levels to the tooling directory.
+// All paths resolve from there, independent of the cwd used to run bun test.
 const toolsPdfDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const root = join(toolsPdfDir, 'tests', 'fixtures', 'mini-book');
 const out = join(root, 'build', 'mini-e2e.pdf');
 const title = 'Mini Book';
 
 /**
- * 独立复算渲染结果，供 verify.py 使用，避免直接信任入口打印的计数。
+ * Independently recompute render results for verify.py instead of trusting printed counts.
  * @returns {{config: object, manifestPath: string, uniqueTargets: string[], headingCount: number}}
  */
 function expected() {
@@ -44,11 +44,11 @@ test('build entry generates a PDF and passes self-check for a different book roo
   );
   if (r.error) throw r.error;
   expect(r.status).toBe(0);
-  expect(r.stdout).toContain('构建完成');
+  expect(r.stdout).toContain('Build complete');
   expect(existsSync(out)).toBe(true);
 
-  // 独立复核：入口虽已自检，这里仍对真实 PDF 再跑一次 verify.py，
-  // 以唯一目标数（而非原始注释数）为不变式。
+  // Independent double-check: run verify.py on the real PDF using the unique
+  // target count (not the raw annotation count) as the invariant.
   const want = expected();
   const verify = spawnSync(
     'python',
@@ -63,15 +63,15 @@ test('build entry generates a PDF and passes self-check for a different book roo
   );
   if (verify.error) throw verify.error;
   expect(verify.status).toBe(0);
-  expect(verify.stdout).toContain('自检通过');
+  expect(verify.stdout).toContain('Self-check passed');
 }, 180000);
 
 test('build entry passes self-check with relative --root from outside tools/pdf', () => {
-  // 复现评审缺陷：verify.py 以 tools/pdf 为 cwd 运行，若入口把相对路径原样传入，
-  // 清单与产物路径会被解析到错误位置，自检失败并误删有效 PDF。
+  // Regression test: verify.py runs with tools/pdf as cwd; passing relative paths
+  // unchanged would resolve manifest/output in the wrong place and delete a valid PDF.
   const worktreeRoot = dirname(dirname(toolsPdfDir));
   const absOut = join(root, 'build', 'mini-relative.pdf');
-  // 相对路径由目录关系推导，工具目录整体复制到别处时测试仍成立。
+  // Derive relative paths from directory relationships so the test survives relocation.
   const relRoot = relative(worktreeRoot, root);
   const relOut = relative(worktreeRoot, absOut);
   rmSync(absOut, { force: true });
@@ -83,8 +83,8 @@ test('build entry passes self-check with relative --root from outside tools/pdf'
   );
   if (r.error) throw r.error;
   expect(r.status).toBe(0);
-  expect(r.stdout).toContain('自检通过');
-  expect(r.stdout).toContain('构建完成');
+  expect(r.stdout).toContain('Self-check passed');
+  expect(r.stdout).toContain('Build complete');
   expect(existsSync(absOut)).toBe(true);
 }, 180000);
 
@@ -110,5 +110,5 @@ test('build with only --root outputs <title>.pdf with title, subtitle and Covers
   expect(text.stdout).toContain('Mini Book');
   expect(text.stdout).toContain('A Fixture Guide');
   expect(text.stdout).toContain('Covers Fixture 6.0 (fixture)');
-  expect(text.stdout).not.toContain('日期');
+  expect(text.stdout).not.toContain('Date:');
 }, 180000);

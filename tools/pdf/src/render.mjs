@@ -1,28 +1,29 @@
-// HTML 渲染：按清单顺序渲染章节，生成标题页、可点击目录并注入 Mermaid 运行时。
+// HTML rendering: render chapters in manifest order, build a title page and clickable TOC, and inject the Mermaid runtime.
 
 import MarkdownIt from 'markdown-it';
 import { headingSlug, scanHeadings } from './headings.mjs';
 import { rewriteLinks } from './links.mjs';
 import { MERMAID_RUNTIME } from './mermaid-runtime.mjs';
 
-// H1 的固定前缀；清单 title 必须等于去掉该前缀后的 H1 文本。
-// 本章书稿使用冒号写法；正则同时兼容破折号/短横线变体，便于工具复用。
+// Fixed H1 prefix; the manifest title must equal the H1 text with this prefix removed.
+// This book uses a colon; the regex also accepts dash variants for tool reuse.
 const CHAPTER_PREFIX = /^Chapter\s+\d+\s*(?::|—|–)\s*/;
-// 目录只纳入 ## 小节；### 与 #### 仍获得锚点但不进入目录。
+// Only ## sections enter the TOC; ### and #### still receive anchors.
 const TOC_LEVEL = 2;
 
-// Mermaid 源码规范化常量：只修正两类与 Mermaid 13 不兼容的写法，全部在内存中完成，
-// 绝不回写源 Markdown。序列图的说明文本里分号会被当作语句分隔符，需换成逗号；
-// 箭头/Note 前缀用于精确识别「消息行」，避免误伤 classDef 等其他写法中的分号。
+// Mermaid normalization constants: fix two Mermaid 13 incompatibilities in memory only,
+// never rewriting source Markdown. Semicolons in sequence diagram description text are
+// treated as statement separators and become commas; arrow/Note prefixes identify message
+// lines precisely so semicolons in classDef and similar constructs stay untouched.
 const SEQUENCE_START = /^\s*sequenceDiagram\b/;
 const NOTE_PREFIX = /^\s*Note\s/;
 const SEQUENCE_ARROW = /-{1,2}[>)x]|<{1,2}-{1,2}>|[x)]-{1,2}/;
 const DOTS_LABEL = /\|"\."\s+or\s+"\.\."\|/g;
 
 /**
- * 判断一行是否为序列图的消息或注释行（冒号前含箭头或以 Note 开头）。
- * @param {string} line 单行文本
- * @returns {boolean} 是否为消息/注释行
+ * Determine whether a line is a sequence diagram message or note (arrow before colon, or Note prefix).
+ * @param {string} line single line of text
+ * @returns {boolean} true for a message/note line
  */
 function isSequenceMessageLine(line) {
   const colon = line.indexOf(':');
@@ -32,12 +33,12 @@ function isSequenceMessageLine(line) {
 }
 
 /**
- * 在内存中规范化 Mermaid 围栏源码：
- * 1. sequenceDiagram 的消息/注释行，仅把冒号之后的分号换成逗号；
- * 2. 点号边标签 `|"." or ".."|` 换成文字标签 `|dot or dotdot|`。
- * 其余内容原样保留，尤其不触碰 flowchart 的 `classDef ...;` 等合法分号。
- * @param {string} content 原始围栏内容
- * @returns {string} 规范化后的内容
+ * Normalize Mermaid fence source in memory:
+ * 1. On sequenceDiagram message/note lines, replace semicolons after the colon with commas;
+ * 2. Replace dotted edge labels `|"." or ".."|` with `|dot or dotdot|`.
+ * All other content is preserved, in particular valid semicolons such as flowchart `classDef ...;`.
+ * @param {string} content raw fence content
+ * @returns {string} normalized content
  */
 export function normalizeMermaidSource(content) {
   const lines = String(content).split(/\r?\n/);
@@ -56,18 +57,18 @@ export function normalizeMermaidSource(content) {
 }
 
 /**
- * 从渲染后的 HTML 提取内部链接 href="#..." 的唯一目标名，保持首次出现顺序。
- * @param {string} html 渲染后的 HTML
- * @returns {string[]} 去重后的锚点名列表
+ * Extract unique href="#..." internal link targets from rendered HTML in first-appearance order.
+ * @param {string} html rendered HTML
+ * @returns {string[]} deduplicated anchor names
  */
 export function extractLinkTargets(html) {
   return [...new Set([...String(html).matchAll(/<a href="#([^"]+)"/g)].map(match => match[1]))];
 }
 
 /**
- * 转义 HTML 特殊字符，供文本节点使用。
- * @param {string} text 原始文本
- * @returns {string} 转义后的文本
+ * Escape HTML special characters for text nodes.
+ * @param {string} text raw text
+ * @returns {string} escaped text
  */
 function escapeHtml(text) {
   return String(text)
@@ -78,8 +79,8 @@ function escapeHtml(text) {
 }
 
 /**
- * 创建不带语法高亮的 markdown-it 实例，并把 mermaid 围栏渲染为 div。
- * @returns {MarkdownIt} markdown-it 实例
+ * Create a markdown-it instance without syntax highlighting that renders mermaid fences as divs.
+ * @returns {MarkdownIt} markdown-it instance
  */
 function createMarkdown() {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false, typographer: false });
@@ -89,8 +90,8 @@ function createMarkdown() {
     const token = tokens[index];
     const language = token.info.trim().split(/\s+/)[0];
     if (language === 'mermaid') {
-      // mermaid.run() 读取 innerHTML 并解码实体，因此转义后的文本可被正确还原。
-      // 先做内存规范化：源书稿中两类 Mermaid 13 不兼容写法在渲染时修正，不改源文件。
+      // mermaid.run() reads innerHTML and decodes entities, so escaped text is restored faithfully.
+      // Normalize in memory at render time; source Markdown is never modified.
       return `<div class="mermaid">${escapeHtml(normalizeMermaidSource(token.content))}</div>\n`;
     }
     return defaultFence(tokens, index, options, env, self);
@@ -100,51 +101,52 @@ function createMarkdown() {
 }
 
 /**
- * 校验清单 title 与源 H1（去掉 Chapter N: 前缀）一致。
- * @param {import('./config.mjs').Chapter} chapter 章节条目
- * @param {import('./headings.mjs').Heading[]} headings 该章标题列表
+ * Verify that the manifest title matches the source H1 (without the Chapter N: prefix).
+ * @param {import('./config.mjs').Chapter} chapter chapter entry
+ * @param {import('./headings.mjs').Heading[]} headings headings for this chapter
  * @returns {void}
  */
 function validateTitle(chapter, headings) {
   const h1 = headings.find(heading => heading.level === 1);
   if (h1 === undefined) {
-    throw new Error(`章节缺少 H1 标题: ${chapter.file}`);
+    throw new Error(`Chapter has no H1 heading: ${chapter.file}`);
   }
   const normalized = h1.text.replace(CHAPTER_PREFIX, '').trim();
   if (normalized !== chapter.title.trim()) {
     throw new Error(
-      `清单标题与源 H1 不一致: ${chapter.file}（清单「${chapter.title}」，H1「${normalized}」）`,
+      `Manifest title disagrees with source H1: ${chapter.file} (manifest "${chapter.title}", H1 "${normalized}")`,
     );
   }
 }
 
 /**
- * 为本章标题解析锚点，一律按 anchorMap 精确查找，缺项即抛错。
- * H1 用 <文件名> 键（buildAnchorMap 写入的章锚点），其余标题用 <文件名>#<slug> 键。
- * 不做任何按序回退或复用，避免锚点映射不完整时静默串到别的书签。
- * @param {import('./config.mjs').Chapter} chapter 章节条目
- * @param {import('./headings.mjs').Heading[]} headings 该章标题列表
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @returns {string[]} 与 headings 一一对应的锚点
+ * Resolve anchors for a chapter's headings by exact lookup in anchorMap; throw on any miss.
+ * H1 uses the <file> key (chapter anchor from buildAnchorMap); other headings use <file>#<slug>.
+ * No positional fallback or anchor reuse is allowed, preventing silent mis-association.
+ * @param {import('./config.mjs').Chapter} chapter chapter entry
+ * @param {import('./headings.mjs').Heading[]} headings headings for this chapter
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @returns {string[]} anchors aligned one-to-one with headings
  */
 function resolveAnchors(chapter, headings, anchorMap) {
   return headings.map(heading => {
     const key = heading.level === 1 ? chapter.file : `${chapter.file}#${heading.slug}`;
     if (!anchorMap.has(key)) {
-      throw new Error(`缺少标题锚点: ${chapter.file}（标题「${heading.text}」，键「${key}」）`);
+      throw new Error(`Missing heading anchor: ${chapter.file} (heading "${heading.text}", key "${key}")`);
     }
     return anchorMap.get(key);
   });
 }
 
 /**
- * 按 token 的 inline.content 推导 slug，与扫描结果按 slug 精确匹配锚点。
- * 不再按出现顺序配对：围栏内井号行、setext 标题等此前会造成位置偏移、静默错配。
- * 先断言数量一致，再逐个按 slug 取 anchorMap 中的锚点，任何不一致都抛错而非静默串位。
- * @param {object[]} tokens markdown-it 解析后的 token 列表
- * @param {import('./headings.mjs').Heading[]} headings 本章扫描到的标题
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @param {import('./config.mjs').Chapter} chapter 章节条目（错误信息定位）
+ * Derive slugs from token inline.content and match anchors to scanned headings by exact slug.
+ * Position-based pairing is avoided because hash lines in fences or setext headings could
+ * shift positions. Assert equal counts, then consume each slug from a remaining set, throwing
+ * on any mismatch rather than silently reusing another anchor.
+ * @param {object[]} tokens markdown-it token list
+ * @param {import('./headings.mjs').Heading[]} headings scanned headings for this chapter
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @param {import('./config.mjs').Chapter} chapter chapter entry (for error reporting)
  * @returns {void}
  */
 export function matchHeadingAnchors(tokens, headings, anchorMap, chapter) {
@@ -160,11 +162,11 @@ export function matchHeadingAnchors(tokens, headings, anchorMap, chapter) {
 
   if (headingTokens.length !== headings.length) {
     throw new Error(
-      `标题数量不一致: ${file}（扫描 ${headings.length}，渲染 ${headingTokens.length}）`,
+      `Heading count mismatch: ${file} (scanned ${headings.length}, rendered ${headingTokens.length})`,
     );
   }
 
-  // 用剩余集合保证一一对应：数量相等但两个 token 命中同一 slug 也不允许静默串位。
+  // The remaining set enforces one-to-one matching even when two tokens share a slug.
   const remaining = new Set(headings.map(heading => heading.slug));
   for (const { token, index } of headingTokens) {
     const level = Number(token.tag.slice(1));
@@ -172,26 +174,26 @@ export function matchHeadingAnchors(tokens, headings, anchorMap, chapter) {
     const content = inline !== undefined && inline.type === 'inline' ? inline.content : '';
     const slug = headingSlug(content);
     if (!remaining.has(slug)) {
-      throw new Error(`标题锚点匹配失败: ${file}（slug「${slug}」未在扫描结果中或重复命中）`);
+      throw new Error(`Heading anchor match failed: ${file} (slug "${slug}" missing from scan or matched twice)`);
     }
     remaining.delete(slug);
-    // H1 用章锚点（<file> 键），其余用 <file>#<slug> 键；与 resolveAnchors 保持一致。
+    // H1 uses the chapter anchor (<file> key), others use <file>#<slug>, as in resolveAnchors.
     const key = level === 1 ? file : `${file}#${slug}`;
     if (!anchorMap.has(key)) {
-      throw new Error(`缺少标题锚点: ${file}（键「${key}」）`);
+      throw new Error(`Missing heading anchor: ${file} (key "${key}")`);
     }
     token.attrSet('id', anchorMap.get(key));
   }
 }
 
 /**
- * 渲染单章正文：改写链接、按 slug 注入标题 id、转换 mermaid 围栏。
- * @param {string} markdown 原始 Markdown
- * @param {import('./config.mjs').Chapter} chapter 章节条目
- * @param {import('./headings.mjs').Heading[]} headings 本章扫描到的标题
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @param {MarkdownIt} md markdown-it 实例
- * @returns {string} 章节 HTML
+ * Render one chapter: rewrite links, inject heading ids by slug, convert mermaid fences.
+ * @param {string} markdown raw Markdown
+ * @param {import('./config.mjs').Chapter} chapter chapter entry
+ * @param {import('./headings.mjs').Heading[]} headings scanned headings for this chapter
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @param {MarkdownIt} md markdown-it instance
+ * @returns {string} chapter HTML
  */
 function renderChapter(markdown, chapter, headings, anchorMap, md) {
   const rewritten = rewriteLinks(markdown, chapter.file, anchorMap);
@@ -201,11 +203,11 @@ function renderChapter(markdown, chapter, headings, anchorMap, md) {
 }
 
 /**
- * 构建目录 HTML：按 part 分组，章条目来自 title，节条目来自 ## 标题。
- * @param {import('./config.mjs').Chapter[]} chapters 章节列表
- * @param {Map<string, {text: string, anchor: string}[]>} sections 每章的 ## 小节
- * @param {Map<string, string>} chapterAnchors 每章 H1 锚点
- * @returns {string} 目录 HTML
+ * Build TOC HTML grouped by part, with chapter titles and ## section headings.
+ * @param {import('./config.mjs').Chapter[]} chapters chapter list
+ * @param {Map<string, {text: string, anchor: string}[]>} sections ## sections per chapter
+ * @param {Map<string, string>} chapterAnchors H1 anchors per chapter
+ * @returns {string} TOC HTML
  */
 function renderToc(chapters, sections, chapterAnchors) {
   const parts = new Map();
@@ -233,12 +235,12 @@ function renderToc(chapters, sections, chapterAnchors) {
 }
 
 /**
- * 渲染整本书：标题页 + 目录 + 正文，并注入 Mermaid 运行时与分页 CSS。
- * @param {import('./config.mjs').Chapter[]} chapters 清单顺序的章节列表
- * @param {import('./config.mjs').BuildConfig} config 构建配置
- * @param {Map<string, string>} anchorMap 文件（含片段）到锚点的映射
- * @param {(path: string) => string} read 按章节文件名读取 Markdown 文本
- * @returns {{html: string, headingCount: number, internalLinkCount: number}} 渲染结果
+ * Render the whole book: title page + TOC + body, with Mermaid runtime and pagination CSS.
+ * @param {import('./config.mjs').Chapter[]} chapters chapters in manifest order
+ * @param {import('./config.mjs').BuildConfig} config build configuration
+ * @param {Map<string, string>} anchorMap file (with optional fragment) to anchor map
+ * @param {(path: string) => string} read reads Markdown text by chapter filename
+ * @returns {{html: string, headingCount: number, internalLinkCount: number}} render result
  */
 export function renderBook(chapters, config, anchorMap, read) {
   const md = createMarkdown();

@@ -1,11 +1,11 @@
-// Mermaid 浏览器运行时：仅负责初始化与执行，不引用任何 CDN。
-// mermaid 浏览器包由构建时复制到输出目录，并通过相对路径的 script 标签先行加载。
+// Mermaid browser runtime: initialization and execution only, no CDN references.
+// The bundle is copied next to the HTML at build time and loaded via a relative script tag.
 
 /**
- * 可注入页面的 mermaid 初始化脚本。
- * - startOnLoad 为 false，由 load 事件显式调用 mermaid.run()。
- * - 渲染成功后给 <body> 写入 data-mermaid-done="1"。
- * - 失败时给 <body> 写入 data-mermaid-error 及错误信息。
+ * Mermaid initialization script injected into the page.
+ * - startOnLoad is false; mermaid.run() is called explicitly on load.
+ * - On success, sets data-mermaid-done="1" on <body>.
+ * - On failure, sets data-mermaid-error and the message on <body>.
  * @type {string}
  */
 export const MERMAID_RUNTIME = `<script>
@@ -18,10 +18,10 @@ export const MERMAID_RUNTIME = `<script>
   }
 
   if (typeof mermaid === 'undefined') {
-    // 此时脚本位于 <head>，document.body 尚未创建；推迟到 DOMContentLoaded
-    // 再写错误属性，避免打印阶段空等到超时。
+    // This script runs in <head> before document.body exists; defer writing the
+    // error attribute to DOMContentLoaded so printing does not wait until timeout.
     window.addEventListener('DOMContentLoaded', function () {
-      reportError(new Error('mermaid 浏览器包未加载'));
+      reportError(new Error('Mermaid browser bundle did not load'));
     });
     return;
   }

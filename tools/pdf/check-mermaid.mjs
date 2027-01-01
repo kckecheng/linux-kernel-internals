@@ -1,6 +1,6 @@
-// 独立的 Mermaid 语法检查入口：
+// Standalone Mermaid syntax checker:
 //   bun tools/pdf/check-mermaid.mjs <chapter.md> [more.md ...]
-// 退出码 0 表示全部围栏可被 Mermaid 13 解析；否则逐条打印错误并以 1 退出。
+// Exit code 0 means every fence parses under Mermaid 13; otherwise print each error and exit 1.
 
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { checkMermaidFiles } from './src/mermaid-parse.mjs';
 
 const args = process.argv.slice(2);
 if (args.length === 0) {
-  console.error('用法: bun tools/pdf/check-mermaid.mjs <chapter.md> [more.md ...]');
+  console.error('Usage: bun tools/pdf/check-mermaid.mjs <chapter.md> [more.md ...]');
   process.exit(2);
 }
 
@@ -20,7 +20,7 @@ const files = args.map(file => resolve(file)).filter(file => {
   }
 });
 if (files.length !== args.length) {
-  console.error('存在无法读取的输入文件');
+  console.error('One or more input files could not be read');
   process.exit(2);
 }
 

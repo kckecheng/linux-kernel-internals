@@ -1,5 +1,5 @@
-// Mermaid 源码语法检查：从 Markdown 提取 ```mermaid 围栏，用本机 Chrome 里的
-// mermaid.parse() 逐块解析。不做任何规范化，保证检查的就是源文件本身。
+// Mermaid source syntax check: extract ```mermaid fences from Markdown and parse
+// each raw block with mermaid.parse() in local Chrome. No normalization is applied.
 
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,8 +9,8 @@ import { chromium } from 'playwright';
 const MERMAID_BUNDLE = 'mermaid.min.js';
 
 /**
- * 定位 mermaid 浏览器包。
- * @returns {string} 浏览器包文件路径
+ * Locate the Mermaid browser bundle.
+ * @returns {string} path to the bundle file
  */
 export function resolveMermaidBundle() {
   const baseDir = dirname(fileURLToPath(import.meta.url));
@@ -21,13 +21,13 @@ export function resolveMermaidBundle() {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
-  throw new Error(`找不到 mermaid 浏览器包 ${MERMAID_BUNDLE}（已尝试: ${candidates.join('、')}）`);
+  throw new Error(`Cannot find Mermaid browser bundle ${MERMAID_BUNDLE} (tried: ${candidates.join(', ')})`);
 }
 
 /**
- * 提取 Markdown 中所有 ```mermaid 围栏的源码。
- * @param {string} markdown Markdown 文本
- * @returns {{startLine: number, source: string}[]} 围栏起始行号（1 起）与源码
+ * Extract the source of every ```mermaid fence in Markdown.
+ * @param {string} markdown Markdown text
+ * @returns {{startLine: number, source: string}[]} 1-based start line and source
  */
 export function extractMermaidBlocks(markdown) {
   const lines = String(markdown).split(/\r?\n/);
@@ -60,9 +60,9 @@ export function extractMermaidBlocks(markdown) {
 }
 
 /**
- * 用 mermaid.parse() 检查一批围栏源码，返回每个失败的块与错误信息。
- * @param {{startLine: number, source: string}[]} blocks 待检查的围栏块
- * @returns {Promise<{startLine: number, message: string}[]>} 失败列表
+ * Check fenced blocks with mermaid.parse() and return each failure with its message.
+ * @param {{startLine: number, source: string}[]} blocks blocks to check
+ * @returns {Promise<{startLine: number, message: string}[]>} failures
  */
 export async function parseMermaidBlocks(blocks) {
   if (blocks.length === 0) return [];
@@ -96,9 +96,9 @@ export async function parseMermaidBlocks(blocks) {
 }
 
 /**
- * 检查若干 Markdown 文件中的全部 Mermaid 围栏。
- * @param {string[]} files Markdown 文件路径
- * @returns {Promise<{file: string, startLine: number, message: string}[]>} 失败列表
+ * Check all Mermaid fences in the given Markdown files.
+ * @param {string[]} files Markdown file paths
+ * @returns {Promise<{file: string, startLine: number, message: string}[]>} failures
  */
 export async function checkMermaidFiles(files) {
   const failures = [];

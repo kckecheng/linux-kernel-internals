@@ -46,8 +46,8 @@ test('rewriteLinks preserves link text inside fenced code blocks', () => {
 });
 
 test('rewriteLinks preserves link text inside inline code spans', () => {
-  const md = '真实 [ok](02-second-chapter.md)，示例 `[x](99-missing.md)` 与 ``[y](99-missing.md)`` 不改。\n';
+  const md = 'Real [ok](02-second-chapter.md), sample `[x](99-missing.md)` and ``[y](99-missing.md)`` unchanged.\n';
   expect(rewriteLinks(md, '01-first-chapter.md', map)).toBe(
-    '真实 [ok](#ch02)，示例 `[x](99-missing.md)` 与 ``[y](99-missing.md)`` 不改。\n',
+    'Real [ok](#ch02), sample `[x](99-missing.md)` and ``[y](99-missing.md)`` unchanged.\n',
   );
 });

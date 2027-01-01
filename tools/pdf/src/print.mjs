@@ -1,5 +1,5 @@
-// PDF 打印：把渲染后的 HTML 写入临时目录，用本机 Chrome 打印为 PDF。
-// 等待 Mermaid 渲染完成后再落盘，任何渲染错误都显式中止。
+// PDF printing: write rendered HTML to a temp directory and print with local Chrome.
+// Wait for Mermaid rendering to finish; abort explicitly on any render error.
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,13 +7,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 
-// 复制到 HTML 同目录的 mermaid 浏览器包文件名；HTML 中以相对路径引用。
+// Mermaid bundle filename copied next to the HTML and referenced relatively.
 const MERMAID_BUNDLE = 'mermaid.min.js';
-// 等待 Mermaid 渲染的最长时间（毫秒），大书含数十张图时留出余量。
+// Maximum wait for Mermaid rendering (ms), with headroom for books with many diagrams.
 const MERMAID_TIMEOUT = 120000;
 
 /**
- * 构造固定的打印选项：A4、背景图形、统一页边距、标题书签大纲与页脚。
+ * Build fixed print options: A4, background graphics, uniform margins, outline and footer.
  * @returns {{format: string, printBackground: boolean, margin: {top: string, bottom: string, left: string, right: string}, outline: boolean, displayHeaderFooter: boolean}}
  */
 export function buildPrintOptions() {
@@ -27,9 +27,9 @@ export function buildPrintOptions() {
 }
 
 /**
- * 定位 mermaid 浏览器包：优先使用调用方提供的目录，再回退到包内 node_modules。
- * @param {string|undefined} assetsDir 资源目录（可选）
- * @returns {string} 浏览器包文件路径
+ * Locate the Mermaid bundle: prefer the caller-supplied directory, then bundled node_modules.
+ * @param {string|undefined} assetsDir optional assets directory
+ * @returns {string} path to the bundle file
  */
 function resolveMermaidBundle(assetsDir) {
   const candidates = [];
@@ -42,35 +42,36 @@ function resolveMermaidBundle(assetsDir) {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
-  throw new Error(`找不到 mermaid 浏览器包 ${MERMAID_BUNDLE}（已尝试: ${candidates.join('、')}）`);
+  throw new Error(`Cannot find Mermaid browser bundle ${MERMAID_BUNDLE} (tried: ${candidates.join(', ')})`);
 }
 
 /**
- * 在 <head> 开头注入相对路径的 mermaid 浏览器包脚本，
- * 确保它在渲染模块的初始化脚本之前同步加载。
- * @param {string} html 渲染后的 HTML
- * @returns {string} 注入后的 HTML
+ * Inject the relative Mermaid bundle script at the start of <head> so it loads
+ * synchronously before the runtime initialization script.
+ * @param {string} html rendered HTML
+ * @returns {string} HTML with the bundle script injected
  */
 function injectMermaidBundle(html) {
   const head = /<head[^>]*>/i.exec(html);
   if (head === null) {
-    throw new Error('HTML 缺少 <head> 标签，无法注入 mermaid 浏览器包');
+    throw new Error('HTML is missing a <head> tag; cannot inject the Mermaid bundle');
   }
   const end = head.index + head[0].length;
   return `${html.slice(0, end)}\n<script src="${MERMAID_BUNDLE}"></script>${html.slice(end)}`;
 }
 
 /**
- * 把 HTML 打印为 PDF；页面加载后等待 Mermaid 渲染完成，再生成带书签与页码的 PDF。
- * @param {string} html 渲染后的完整 HTML
- * @param {import('./config.mjs').BuildConfig} config 构建配置
- * @param {string} assetsDir mermaid 浏览器包所在目录（可选，缺省时从包内 node_modules 解析）
+ * Print HTML to PDF: wait for Mermaid rendering after load, then write the PDF
+ * with bookmarks and page numbers.
+ * @param {string} html complete rendered HTML
+ * @param {import('./config.mjs').BuildConfig} config build configuration
+ * @param {string} assetsDir directory holding the Mermaid bundle (optional; defaults to bundled node_modules)
  * @returns {Promise<void>}
  */
 export async function printPdf(html, config, assetsDir) {
   const bundle = resolveMermaidBundle(assetsDir);
   const tempDir = mkdtempSync(join(tmpdir(), 'pdf-book-'));
-  // 绝对路径无 .. 段，规避 Bun/Playwright 在 Windows 下 recursive mkdir 的 EEXIST 问题。
+  // Absolute paths have no ".." segments, avoiding Bun/Playwright recursive mkdir EEXIST on Windows.
   const outPath = resolve(config.outPath);
 
   let browser;
@@ -78,7 +79,7 @@ export async function printPdf(html, config, assetsDir) {
     const htmlPath = join(tempDir, 'index.html');
     copyFileSync(bundle, join(tempDir, MERMAID_BUNDLE));
     writeFileSync(htmlPath, injectMermaidBundle(html), 'utf8');
-    // 先判存在再创建，保证构建命令可重复执行。
+    // Check before creating so repeated builds work cleanly.
     const outDir = dirname(outPath);
     if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
@@ -93,20 +94,20 @@ export async function printPdf(html, config, assetsDir) {
 
     const error = await page.evaluate(() => {
       const body = document.body;
-      // 以属性是否存在判定失败；空字符串属性值同样代表渲染出错。
+      // Detect failure by attribute presence; an empty value also signals a render error.
       if (!body || !body.hasAttribute('data-mermaid-error')) return null;
       return body.getAttribute('data-mermaid-error') || '';
     });
     if (error !== null) {
-      throw new Error(`Mermaid 渲染失败: ${error}`);
+      throw new Error(`Mermaid rendering failed: ${error}`);
     }
 
     await page.pdf({
       ...buildPrintOptions(),
       path: outPath,
-      // Chrome 的 generateDocumentOutline 仅在生成带标签 PDF 时才真正写入 /Outlines。
+      // Chrome writes /Outlines via generateDocumentOutline only for tagged PDFs.
       tagged: true,
-      // Chrome 默认页眉含标题与日期，置空只保留由 footerTemplate 输出的页码。
+      // Clear Chrome's default header (title and date) so only the footerTemplate page numbers remain.
       headerTemplate: '<div></div>',
       footerTemplate:
         '<div style="width:100%;text-align:center;font-size:9px;color:#555;">'

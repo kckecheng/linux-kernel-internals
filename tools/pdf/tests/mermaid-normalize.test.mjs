@@ -1,4 +1,4 @@
-// Mermaid 源码规范化：聚焦测试两类不兼容写法与「不误伤」约束。
+// Mermaid source normalization: two incompatible constructs and the no-collateral-damage constraint.
 
 import { test, expect } from 'bun:test';
 import { normalizeMermaidSource } from '../src/render.mjs';

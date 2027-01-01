@@ -16,7 +16,7 @@ test('loadConfig accepts --headed and --out overrides', () => {
 });
 
 test('loadConfig rejects unknown arguments', () => {
-  expect(() => loadConfig(['--bogus'])).toThrow(/未知参数/);
+  expect(() => loadConfig(['--bogus'])).toThrow(/Unknown option/);
 });
 
 test('loadManifest reads the manifest and preserves order', () => {
@@ -26,7 +26,7 @@ test('loadManifest reads the manifest and preserves order', () => {
 });
 
 test('loadManifest resolves chapter files against root when root is passed', () => {
-  // 清单在 <root> 根目录而非 <root>/tools 下；章节文件仍须相对 --root 解析。
+  // The manifest sits in <root> rather than <root>/tools; chapter files still resolve against --root.
   const manifest = 'tests/fixtures/mini-book/alt-manifest.json';
   const root = 'tests/fixtures/mini-book';
   const chapters = loadManifest(manifest, root);
@@ -64,10 +64,10 @@ test('book root without book.json falls back to legacy defaults', () => {
 });
 
 test('book.json throws on missing or blank required fields and names the file', () => {
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/缺少必填字段 covers: .*book\.json/);
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/缺少必填字段 covers: .*book\.json/);
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-missing'])).toThrow(/missing required field covers: .*book\.json/);
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-blank'])).toThrow(/missing required field covers: .*book\.json/);
 });
 
 test('book.json throws on parse failure and names the file', () => {
-  expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/书籍元数据解析失败: .*book\.json/);
+  expect(() => loadConfig(['--root', 'tests/fixtures/meta-broken'])).toThrow(/Failed to parse book metadata: .*book\.json/);
 });

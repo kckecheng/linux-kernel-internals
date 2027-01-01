@@ -210,8 +210,8 @@ bun tools/pdf/build.mjs --root D:/UTLK/.worktrees/chapter-opening-headings/linux
 Verbatim build output:
 
 ```text
-自检通过：PDF 共 500 页，大纲 1328 项，唯一内部链接目标 352 个（原始注释 1331 条）。
-构建完成: D:/UTLK/.worktrees/chapter-opening-headings/linux-kernel-internals/build/Linux Kernel Internals.pdf
+Self-check passed: PDF has 500 pages, 1328 outline entries, 352 unique internal link targets (1331 raw annotations).
+Build complete: D:/UTLK/.worktrees/chapter-opening-headings/linux-kernel-internals/build/Linux Kernel Internals.pdf
 ```
 
 The outline count dropped from 1,353 to **1,328** (delta −25), exactly matching the 25 collapsed `### X.1.1` heading lines in Chapters 06–30; all 31 `## X.1` titles and 70 remaining `### X.1.N` headings were replaced/renumbered, not added. The rebuilt outline contains zero `Why this chapter exists` entries. `bun test` in `tools/pdf` passed (`53 pass, 0 fail, 118 expect() calls`). The PDF artifact is gitignored; the controller rebuilds the main-checkout PDF after integration.
