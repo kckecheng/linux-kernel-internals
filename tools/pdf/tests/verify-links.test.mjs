@@ -78,6 +78,22 @@ test('verify.py passes when the explicit target set matches', () => {
   expect(r.stdout).toContain('自检通过');
 });
 
+test('verify.py accepts an explicit target set without --expected-links', () => {
+  const r = runVerify(['--expected-targets', targetsFile, '--headings', '4']);
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain('自检通过');
+});
+
+test('verify.py rejects an explicit target set whose size contradicts --expected-links', () => {
+  const r = runVerify([
+    '--expected-links', String(uniqueCount + 1),
+    '--expected-targets', targetsFile,
+    '--headings', '4',
+  ]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain('期望目标数与 --expected-links 不符');
+});
+
 test('verify.py fails when the explicit target set differs from the PDF', () => {
   writeFileSync(targetsFile, JSON.stringify(['ch01', 'not-a-real-anchor']), 'utf8');
   const r = runVerify([

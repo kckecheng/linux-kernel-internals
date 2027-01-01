@@ -108,7 +108,7 @@ bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
 2. 运行上面的构建命令，按需传 `--root`、`--title`、`--out`。
 3. 入口自动完成：解析配置 → 载入清单 → 建立锚点 → 渲染 → Chrome 打印 → `verify.py` 自检；成功打印「构建完成: <路径>」。
 
-`tools/tests/fixtures/mini-book/` 是最小复用样例，端到端测试用它验证完整链路（含 `.md` 交叉引用与 Mermaid 图）。
+`tools/pdf/tests/fixtures/mini-book/` 是最小复用样例，端到端测试用它验证完整链路（含 `.md` 交叉引用与 Mermaid 图）。
 
 ## 自检失败排查顺序
 

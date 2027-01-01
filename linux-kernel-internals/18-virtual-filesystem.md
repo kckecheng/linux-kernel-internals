@@ -99,7 +99,7 @@ The `struct file_system_type` is the registered driver-level description. The ne
 
 `struct dentry` at `include/linux/dcache.h:93` carries `d_flags`, `d_seq`, `d_hash`, `d_parent`, `d_name`, `d_inode`, `d_op`, `d_sb`, `d_lockref`, `d_lru`, `d_sib`, and `d_children`. A positive dentry has a non-NULL `d_inode`; a negative dentry records that a particular name was looked up and found absent. Negative dentries are a cache of failures, and their removal is as important as their creation because a stale negative dentry would hide a newly created file.
 
-The inode-to-dentry link is many-to-one. `d_inode` points from a name to an object, while the inode maintains an alias list of dentries through its `i_dentry` list. This is what makes hard links natural in the VFS: two dentries can have the same `d_inode`, and both appear in the inode’s alias list. The dentry also has a `d_sb` field because a dentry tree belongs to a superblock instance. When a mount crosses into a different filesystem, the dentry’s `d_sb` changes; when it is merely a different view of the same tree, the mount object changes while the dentry and superblock may remain the same.
+The inode-to-dentry link is many-to-one. `d_inode` points from a name to an object, while the inode maintains an alias list of dentries through its `i_dentry` list. This is what makes hard links natural in the VFS: two dentries can have the same `d_inode`, and both appear in the inode’s alias list. The dentry also has a `d_sb` field because a dentry tree belongs to a superblock instance. A dentry never migrates between superblocks: crossing into a mounted filesystem selects a dentry that belongs to the mounted superblock and its `d_sb`, while a bind mount or another mount of the same tree keeps the same dentry and superblock and only changes the mount object used to reach them.
 
 ### 18.2.4 Path, mount, and open file
 
@@ -189,7 +189,7 @@ This separation is why unlink and rename are not simple cache deletions. The VFS
 
 ### 18.4.1 Allocation and initialization
 
-The inode cache caches filesystem objects, not names. `alloc_inode()` at `fs/inode.c:340` first asks the superblock’s `s_op->alloc_inode()` method for an inode when the filesystem provides one; otherwise it allocates from the generic `inode_cachep` slab cache with `alloc_inode_sb()`. It then calls `inode_init_always()`. If initialization fails, the filesystem’s `destroy_inode()` and `free_inode()` hooks are used as needed. This design lets a filesystem embed the VFS inode in a larger private object while still sharing generic initialization.
+The inode cache caches filesystem objects, not names. `alloc_inode()` at `fs/inode.c:332` first asks the superblock’s `s_op->alloc_inode()` method for an inode when the filesystem provides one; otherwise it allocates from the generic `inode_cachep` slab cache with `alloc_inode_sb()`. It then calls `inode_init_always()`. If initialization fails, the filesystem’s `destroy_inode()` and `free_inode()` hooks are used as needed. This design lets a filesystem embed the VFS inode in a larger private object while still sharing generic initialization.
 
 Allocation alone is not publication. The comment above `alloc_inode()` warns that the inode is not yet on the superblock’s `s_inodes` list, so unmount, quotas, fsnotify, and writeback cannot yet operate on it. `inode_sb_list_add()` at `fs/inode.c:633` inserts the inode into `sb->s_inodes` under `s_inode_list_lock`. Publication into the hash table is a separate step performed by lookup helpers such as `iget_locked()`.
 
@@ -331,7 +331,7 @@ The system calls reflect those phases. `fsopen()` creates a context for a named 
 
 ### 18.6.2 Context creation and configuration
 
-`fsopen()` is `SYSCALL_DEFINE2` at `fs/fsopen.c:120`. It checks `may_mount()`, validates flags, copies the filesystem name, resolves a `struct file_system_type` with `get_fs_type()`, creates a context with `fs_context_for_mount()`, sets `fc->phase = FS_CONTEXT_CREATE_PARAMS`, prepares the log buffer, and returns a descriptor backed by `fscontext_fops`. The descriptor is the user’s handle for the context; it is not yet a mount.
+`fsopen()` is `SYSCALL_DEFINE2` at `fs/fsopen.c:121`. It checks `may_mount()`, validates flags, copies the filesystem name, resolves a `struct file_system_type` with `get_fs_type()`, creates a context with `fs_context_for_mount()`, sets `fc->phase = FS_CONTEXT_CREATE_PARAMS`, prepares the log buffer, and returns a descriptor backed by `fscontext_fops`. The descriptor is the user’s handle for the context; it is not yet a mount.
 
 `fsconfig()` is `SYSCALL_DEFINE5` at `fs/fsopen.c:353`. It accepts commands such as `FSCONFIG_SET_FLAG`, `FSCONFIG_SET_STRING`, `FSCONFIG_SET_BINARY`, `FSCONFIG_SET_PATH`, `FSCONFIG_SET_PATH_EMPTY`, `FSCONFIG_SET_FD`, `FSCONFIG_CMD_CREATE`, `FSCONFIG_CMD_CREATE_EXCL`, and `FSCONFIG_CMD_RECONFIGURE`. It validates the shape of each command, verifies that the descriptor really refers to a filesystem context by comparing `f_op` with `fscontext_fops`, constructs a `struct fs_parameter`, and dispatches to the context operations. Path and descriptor commands are particularly important because they let a filesystem accept a device file, a backing directory, or another object without encoding it ambiguously in a string.
 

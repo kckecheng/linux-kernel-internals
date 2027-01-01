@@ -6,7 +6,7 @@ import { rewriteLinks } from './links.mjs';
 import { MERMAID_RUNTIME } from './mermaid-runtime.mjs';
 
 // H1 的固定前缀；清单 title 必须等于去掉该前缀后的 H1 文本。
-// 冒号为标准写法，同时兼容书中第 31 章使用的破折号排版变体。
+// 本章书稿使用冒号写法；正则同时兼容破折号/短横线变体，便于工具复用。
 const CHAPTER_PREFIX = /^Chapter\s+\d+\s*(?::|—|–)\s*/;
 // 目录只纳入 ## 小节；### 与 #### 仍获得锚点但不进入目录。
 const TOC_LEVEL = 2;
@@ -283,7 +283,7 @@ export function renderBook(chapters, config, anchorMap, read) {
 
   const toc = renderToc(chapters, sections, chapterAnchors);
   const html = `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(config.title)}</title>

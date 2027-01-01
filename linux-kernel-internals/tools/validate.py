@@ -424,15 +424,227 @@ def check_definition_anchors(text, root):
 
 
 def link_targets(text):
+    """Return relative links whose path part ends in '.md' (fragments allowed)."""
     targets = []
     for match in LINK_RE.finditer(text):
         raw = match.group(1).strip()
         if not raw:
             continue
         target = raw.split()[0].lstrip("<").rstrip(">")
-        if target.lower().endswith(".md") and "://" not in target and not target.startswith("mailto:"):
+        if "://" in target or target.startswith("mailto:"):
+            continue
+        path_part = target.split("#", 1)[0]
+        if path_part.lower().endswith(".md"):
             targets.append(target)
     return targets
+
+
+# Heading slug rules mirrored from tools/pdf/src/headings.mjs so the validator
+# flags fragment links that the PDF build would reject.
+STRIP_SLUG_CHARS_RE = re.compile(r"[`.,:(){}]")
+DISALLOWED_SLUG_RE = re.compile(r"[^a-z0-9_\-\s]")
+SLUG_WHITESPACE_RE = re.compile(r"\s+")
+SLUG_HYPHEN_RUN_RE = re.compile(r"-+")
+EMPHASIS_UNDERSCORE_RE = re.compile(
+    r"(^|[\s(\[{<])_([^_]+)_(?=$|[\s)\]}>.,:;!?])"
+)
+SLUG_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+SLUG_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+SLUG_ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+)$")
+SLUG_SETEXT_UNDERLINE_RE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+HEADING_NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?(?:[ \t]|$)")
+
+
+def strip_inline_markup(raw):
+    """Remove inline Markdown markup while keeping the wrapped text."""
+    text = re.sub(r"`([^`]*)`", r"\1", raw)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    text = re.sub(r"__([^_]+)__", r"\1", text)
+    text = EMPHASIS_UNDERSCORE_RE.sub(r"\1\2", text)
+    text = re.sub(r"\*([^*]+)\*", r"\1", text)
+    text = re.sub(r"~~([^~]+)~~", r"\1", text)
+    text = re.sub(r"`+", "", text)
+    return text.strip()
+
+
+def heading_slug(text):
+    """Turn a raw heading into the slug used by the PDF anchor map."""
+    slug = strip_inline_markup(text).lower()
+    slug = STRIP_SLUG_CHARS_RE.sub("", slug)
+    slug = DISALLOWED_SLUG_RE.sub("", slug)
+    slug = SLUG_WHITESPACE_RE.sub("-", slug)
+    return SLUG_HYPHEN_RUN_RE.sub("-", slug)
+
+
+def heading_slugs(markdown):
+    """Return the slugs of all H1-H4 headings, mirroring headings.mjs."""
+    slugs = []
+    lines = markdown.split("\n")
+    fence = None
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if fence is not None:
+            close = SLUG_FENCE_CLOSE_RE.match(line)
+            if (close is not None and close.group(1)[0] == fence[0]
+                    and len(close.group(1)) >= fence[1]):
+                fence = None
+            index += 1
+            continue
+        opened = SLUG_FENCE_OPEN_RE.match(line)
+        if opened is not None:
+            fence = (opened.group(1)[0], len(opened.group(1)))
+            index += 1
+            continue
+        atx = SLUG_ATX_HEADING_RE.match(line)
+        if atx is not None:
+            if len(atx.group(1)) <= 4:
+                slugs.append(heading_slug(atx.group(2)))
+            index += 1
+            continue
+        underline = SLUG_SETEXT_UNDERLINE_RE.match(line)
+        if underline is not None and index > 0:
+            previous = lines[index - 1]
+            if (previous.strip() != "" and SLUG_ATX_HEADING_RE.match(previous) is None
+                    and SLUG_FENCE_OPEN_RE.match(previous) is None
+                    and SLUG_SETEXT_UNDERLINE_RE.match(previous) is None):
+                level = 1 if underline.group(1)[0] == "=" else 2
+                if level <= 4:
+                    slugs.append(heading_slug(previous))
+        index += 1
+    return slugs
+
+
+def fragment_targets(text):
+    """Return (target, path_part, fragment) for relative Markdown links with fragments."""
+    results = []
+    for match in LINK_RE.finditer(text):
+        raw = match.group(1).strip()
+        if not raw:
+            continue
+        target = raw.split()[0].lstrip("<").rstrip(">")
+        if "://" in target or target.startswith("mailto:") or "#" not in target:
+            continue
+        path_part, _, fragment = target.partition("#")
+        if not fragment:
+            continue
+        if path_part and not path_part.lower().endswith(".md"):
+            continue
+        results.append((target, path_part, fragment))
+    return results
+
+
+def check_heading_structure(markdown, chapter_path=None):
+    """Check heading depth, numbering and numbering continuity per chapter.
+
+    Chapter headings follow ``## N.Y``, ``### N.Y.Z`` and ``#### N.Y.Z.W``.
+    A heading must not skip a level, its number must have as many components as
+    the heading level, H2 numbers must start with the chapter number, each
+    child number must extend its parent number, and siblings must increment by
+    one.  Violations break the PDF outline or fragment anchors silently, so they
+    are reported with line numbers.
+    """
+    reasons = []
+    chapter_number = None
+    base_name = chapter_path.name if chapter_path is not None else ""
+    if len(base_name) >= 2 and base_name[:2].isdigit():
+        chapter_number = int(base_name[:2])
+    lines = markdown.split("\n")
+    fence = None
+    stack = []
+    last_sibling = {}
+    for lineno, line in enumerate(lines, 1):
+        if fence is not None:
+            close = SLUG_FENCE_CLOSE_RE.match(line)
+            if (close is not None and close.group(1)[0] == fence[0]
+                    and len(close.group(1)) >= fence[1]):
+                fence = None
+            continue
+        opened = SLUG_FENCE_OPEN_RE.match(line)
+        if opened is not None:
+            fence = (opened.group(1)[0], len(opened.group(1)))
+            continue
+        atx = SLUG_ATX_HEADING_RE.match(line)
+        if atx is None:
+            continue
+        level = len(atx.group(1))
+        title = atx.group(2)
+        if level == 1:
+            stack = []
+            last_sibling = {}
+            continue
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        parent = stack[-1] if stack else None
+        if level > 4:
+            reasons.append("headings: line %d level %d exceeds the H4 limit" % (lineno, level))
+            continue
+        if parent is not None and level > parent[0] + 1:
+            reasons.append(
+                "headings: line %d skips from level %d to level %d"
+                % (lineno, parent[0], level)
+            )
+        match = HEADING_NUMBER_RE.match(title)
+        number = None
+        if match is None:
+            reasons.append(
+                "headings: line %d level-%d heading has no number: %s"
+                % (lineno, level, title.strip()[:60])
+            )
+        else:
+            number = match.group(1)
+            parts = number.split(".")
+            if len(parts) != level:
+                reasons.append(
+                    "headings: line %d level-%d heading number %s must have %d components"
+                    % (lineno, level, number, level)
+                )
+            if (level == 2 and chapter_number is not None
+                    and int(parts[0]) != chapter_number):
+                reasons.append(
+                    "headings: line %d heading %s does not start with chapter %d"
+                    % (lineno, number, chapter_number)
+                )
+            if (parent is not None and parent[0] >= 2 and parent[1] is not None
+                    and not number.startswith(parent[1] + ".")):
+                reasons.append(
+                    "headings: line %d heading %s is not nested under %s"
+                    % (lineno, number, parent[1])
+                )
+            key = (tuple(item[1] for item in stack), level)
+            previous = last_sibling.get(key)
+            if previous is not None:
+                prev_parts = previous.split(".")
+                if (prev_parts[:-1] == parts[:-1]
+                        and prev_parts[-1].isdigit() and parts[-1].isdigit()
+                        and int(parts[-1]) != int(prev_parts[-1]) + 1):
+                    reasons.append(
+                        "headings: line %d heading %s follows %s without incrementing by one"
+                        % (lineno, number, previous)
+                    )
+            last_sibling[key] = number
+        stack.append((level, number))
+    return reasons
+
+
+def check_fragment_links(text, source_path, md_files, cache):
+    """Return unresolved '#fragment' failures for links into book Markdown files."""
+    failures = []
+    for _target, path_part, fragment in fragment_targets(text):
+        if path_part == "":
+            target_path = source_path
+        else:
+            target_path = (source_path.parent / path_part).resolve()
+            if target_path.name not in md_files or not target_path.is_file():
+                # Missing targets are reported by the link check; non-book
+                # Markdown files outside the book are out of scope.
+                continue
+        key = target_path.resolve()
+        if key not in cache:
+            cache[key] = set(heading_slugs(key.read_text(encoding="utf-8", errors="replace")))
+        if fragment not in cache[key]:
+            failures.append("%s#%s" % (path_part or source_path.name, fragment))
+    return failures
 
 
 def _anchor_blocks(lines):
@@ -495,14 +707,37 @@ def check_concept_spine(text, path, concepts, manifest):
         else:
             section_lines = lines[start:end]
             for cid in sorted(by_id):
-                if not any(
-                    TABLE_ROW_RE.match(row) and re.search(r"\b%s\b" % re.escape(cid), row)
-                    for row in section_lines
-                ):
+                rows = [
+                    row for row in section_lines
+                    if TABLE_ROW_RE.match(row) and re.search(r"\b%s\b" % re.escape(cid), row)
+                ]
+                if not rows:
                     reasons.append(
                         "concept spine: 01-architecture-overview.md missing table row for %s"
                         % cid
                     )
+                    continue
+                concept = by_id[cid]
+                for row in rows:
+                    cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+                    if len(cells) < 3 or cells[0] != cid:
+                        continue
+                    if concept["owner"] not in cells[2]:
+                        reasons.append(
+                            "concept spine: %s owner column must name %s"
+                            % (cid, concept["owner"])
+                        )
+                    if len(cells) < 4:
+                        continue
+                    listed = set(re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md", cells[3]))
+                    expected = set(concept["consumers"])
+                    if listed != expected:
+                        missing = sorted(expected - listed)
+                        extra = sorted(listed - expected)
+                        reasons.append(
+                            "concept spine: %s consumers mismatch (missing: %s; extra: %s)"
+                            % (cid, ", ".join(missing) or "none", ", ".join(extra) or "none")
+                        )
 
     # Rule 2: every other chapter's Concept anchor blockquote must link to
     # that concept's owner.
@@ -604,6 +839,8 @@ def validate_chapter(path, manifest, fixture=False):
     if stamp not in stamps:
         reasons.append("stamp: missing exact line '%s'" % stamp)
 
+    reasons.extend(check_heading_structure(text, path))
+
     if not fixture and not (WORD_MIN <= counts["words"] <= WORD_MAX):
         reasons.append(
             "words: count %d outside %d-%d" % (counts["words"], WORD_MIN, WORD_MAX)
@@ -626,6 +863,15 @@ def validate_chapter(path, manifest, fixture=False):
             bad_links.append(target)
     if bad_links:
         reasons.append("links: target(s) not in manifest: %s" % ", ".join(sorted(set(bad_links))))
+
+    bad_fragments = check_fragment_links(
+        text, path, manifest_files | {"README.md"}, {}
+    )
+    if bad_fragments:
+        reasons.append(
+            "links: unresolved fragment(s): %s"
+            % ", ".join(sorted(set(bad_fragments)))
+        )
 
     bad_paths = []
     bad_symbols = []
@@ -733,7 +979,7 @@ def validate_chapter(path, manifest, fixture=False):
     return reasons, counts
 
 
-def check_readme(path, manifest_files):
+def check_readme(path, manifest_files, total_words=None):
     if not path.is_file():
         return ["README.md: file missing"]
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -748,10 +994,41 @@ def check_readme(path, manifest_files):
     missing = [name for name in manifest_files if name not in targets]
     if missing:
         reasons.append("links: README.md missing link(s) to: %s" % ", ".join(missing))
+    bad_fragments = check_fragment_links(
+        text, path, set(manifest_files) | {"README.md"}, {}
+    )
+    if bad_fragments:
+        reasons.append(
+            "links: unresolved fragment(s): %s"
+            % ", ".join(sorted(set(bad_fragments)))
+        )
     lines = text.splitlines()
     expected_h1 = "# %s" % load_book_meta()["title"]
     if (lines[0].rstrip() if lines else "") != expected_h1:
         reasons.append("title: first line must be '%s'" % expected_h1)
+    if total_words is not None:
+        match = re.search(
+            r"Final inventory:\s*(\d+)\s+root Markdown files\s*\(\s*(\d+)\s+chapters"
+            r"\s+plus\s+this\s+README\s*\)\.\s*Total chapter word count:\s*([\d,]+)",
+            text,
+        )
+        if match is None:
+            reasons.append("inventory: README.md missing the final inventory sentence")
+        else:
+            declared_files = int(match.group(1))
+            declared_chapters = int(match.group(2))
+            declared_words = int(match.group(3).replace(",", ""))
+            actual_files = len(list(path.parent.glob("*.md")))
+            if declared_files != actual_files or declared_chapters != len(manifest_files):
+                reasons.append(
+                    "inventory: README.md declares %d root files / %d chapters, actual %d / %d"
+                    % (declared_files, declared_chapters, actual_files, len(manifest_files))
+                )
+            if declared_words != total_words:
+                reasons.append(
+                    "inventory: README.md declares %d chapter words, actual %d"
+                    % (declared_words, total_words)
+                )
     leak_hits = check_publication(text)
     if leak_hits:
         reasons.append("publication: %s" % ", ".join(leak_hits))
@@ -832,7 +1109,9 @@ def run_all(manifest, check_mermaid=False):
             for name, reasons in mermaid_failures.items():
                 failures.append((name, reasons))
 
-    readme_reasons = check_readme(OUTPUT_ROOT / "README.md", manifest_files)
+    readme_reasons = check_readme(
+        OUTPUT_ROOT / "README.md", manifest_files, total_words=total_words
+    )
     if readme_reasons:
         failures.append(("README.md", readme_reasons))
     else:

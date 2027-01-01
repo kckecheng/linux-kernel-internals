@@ -148,5 +148,192 @@ class ValidatorUnitTests(unittest.TestCase):
                     self.assertIn(expected, reasons[0])
 
 
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+
+# (fixture path, expect_pass, reason substrings that must all appear)
+FIXTURE_CASES = [
+    ("concept-spine-valid.md", True, ()),
+    ("stamp-valid.md", True, ()),
+    ("url-valid.md", True, ()),
+    ("concept-spine-invalid.md", False,
+     ("concept anchor: C1 owner link must target 06-system-calls-and-entry.md",)),
+    ("concept-owner-invalid.md", False,
+     ("concept owner: C1 marker belongs in 06-system-calls-and-entry.md",)),
+    ("leak-invalid.md", False,
+     ("publication: D:/", "chapters.json", "workspace")),
+    ("version-invalid.md", False, ("publication: 6.18",)),
+    ("rule1-invalid/01-architecture-overview.md", False,
+     ("concept spine: 01-architecture-overview.md missing table row for C2",)),
+    ("rule3-invalid/03-boot-and-initialization.md", False,
+     ("concept consumer: C1 must link to owner 06-system-calls-and-entry.md",)),
+    ("rule4-invalid/06-system-calls-and-entry.md", False,
+     ("concept owner: C1 owner chapter must not carry its own anchor",)),
+]
+
+
+class FixtureAndLinkTests(unittest.TestCase):
+    def setUp(self):
+        ValidatorUnitTests.setUp(self)
+
+    def tearDown(self):
+        ValidatorUnitTests.tearDown(self)
+
+    def test_all_fixtures_match_expectations(self):
+        for rel, expect_pass, needles in FIXTURE_CASES:
+            path = FIXTURES_DIR / rel
+            with self.subTest(fixture=rel):
+                self.assertTrue(path.is_file(), path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    result = validate.main(["--fixture", str(path)])
+                text = out.getvalue()
+                self.assertEqual(result, 0 if expect_pass else 1, text)
+                for needle in needles:
+                    self.assertIn(needle, text)
+
+    def _spine_chapter(self, tmp, consumers="", owner="06-system-calls-and-entry.md"):
+        rows = [
+            "# Chapter 1: Architecture overview",
+            "",
+            "Validated against: Linux 7.4 (x86_64)",
+            "",
+            "## 1.16 The conceptual spine",
+            "",
+            "| ID | Invariant | Owner chapter | Consumers |",
+            "| --- | --- | --- | --- |",
+            "| C1 | Privilege separates user and kernel execution | %s | %s |"
+            % (owner, consumers),
+        ]
+        path = Path(tmp) / "01-architecture-overview.md"
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        return path
+
+    def test_concept_spine_compares_consumer_column_to_registry(self):
+        manifest = validate.load_manifest()
+        concepts = validate.load_concepts()
+        expected = ", ".join(concepts["concepts"][0]["consumers"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._spine_chapter(tmp, consumers=expected)
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=True)
+            self.assertFalse(
+                [r for r in reasons if "consumers mismatch" in r], reasons
+            )
+
+            path = self._spine_chapter(tmp, consumers="05-scheduling.md")
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=True)
+            mismatch = [r for r in reasons if "C1 consumers mismatch" in r]
+            self.assertEqual(len(mismatch), 1, reasons)
+            self.assertIn("05-scheduling.md", mismatch[0])
+
+    def test_heading_slug_rules_match_pdf_tooling(self):
+        self.assertEqual(
+            validate.heading_slug("1.16 The `conceptual`: spine (draft)"),
+            "116-the-conceptual-spine-draft",
+        )
+        self.assertEqual(
+            validate.heading_slugs(
+                "# Title\n## 1.1 A Section\n```mermaid\n## Not a heading\n```\n### 1.1.1 Deep\n"
+            ),
+            ["title", "11-a-section", "111-deep"],
+        )
+
+    def test_fragment_links_are_validated(self):
+        manifest = validate.load_manifest()
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "05-scheduling.md"
+            target.write_text("# Chapter 5: Scheduling\n## 5.1 Real Heading\n", encoding="utf-8")
+            path = Path(tmp) / "04-processes-and-threads.md"
+
+            good = chapter_text("**Since 7.4:**") + (
+                "See [scheduling](05-scheduling.md#51-real-heading) and "
+                "[local](#chapter-4-processes-and-threads).\n"
+            )
+            path.write_text(good, encoding="utf-8")
+            reasons, _ = validate.validate_chapter(
+                path, manifest, fixture=False
+            )
+            self.assertFalse(
+                [r for r in reasons if r.startswith("links:")], reasons
+            )
+
+            bad = chapter_text("**Since 7.4:**") + (
+                "See [scheduling](05-scheduling.md#no-such-heading) and "
+                "[local](#no-such-section).\n"
+            )
+            path.write_text(bad, encoding="utf-8")
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=False)
+            link_reasons = [r for r in reasons if r.startswith("links:")]
+            self.assertEqual(len(link_reasons), 1, reasons)
+            self.assertIn("05-scheduling.md#no-such-heading", link_reasons[0])
+            self.assertIn("04-processes-and-threads.md#no-such-section", link_reasons[0])
+
+    def test_heading_structure_rules(self):
+        manifest = validate.load_manifest()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "04-processes-and-threads.md"
+            good = chapter_text() + "## 4.1 Intro\n### 4.1.1 Detail\n#### 4.1.1.1 Deep\n"
+            path.write_text(good, encoding="utf-8")
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=True)
+            self.assertFalse([r for r in reasons if r.startswith("headings:")], reasons)
+
+            skipped = good + "## 4.2 Next\n#### 4.2.1 Wrong level\n"
+            path.write_text(skipped, encoding="utf-8")
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=True)
+            heading = [r for r in reasons if r.startswith("headings:")]
+            self.assertTrue(
+                any("skips from level 2 to level 4" in r for r in heading), reasons
+            )
+            self.assertTrue(
+                any("4.2.1 must have 4 components" in r for r in heading), reasons
+            )
+
+            gap = good + "## 4.2 Next\n### 4.2.1 A\n### 4.2.3 B\n"
+            path.write_text(gap, encoding="utf-8")
+            reasons, _ = validate.validate_chapter(path, manifest, fixture=True)
+            self.assertTrue(
+                any("follows 4.2.1 without incrementing by one" in r for r in reasons),
+                reasons,
+            )
+
+    def test_readme_inventory_and_fragments_are_checked(self):
+        manifest_files = validate.load_manifest()
+        names = [entry["file"] for entry in manifest_files]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in names:
+                content = "Validated against: Linux 7.4 (x86_64)\n"
+                if name == "01-architecture-overview.md":
+                    content += "## 1.16 The conceptual spine\n"
+                (root / name).write_text(content, encoding="utf-8")
+            readme = root / "README.md"
+            body = [
+                "# %s" % validate.load_book_meta()["title"],
+                validate.stamp_line(),
+                "[Validation](#validation)",
+                "## Validation",
+                "[spine](01-architecture-overview.md#116-the-conceptual-spine)",
+                " ".join("[c](%s)" % name for name in names),
+                "Final inventory: %d root Markdown files (%d chapters plus this README). "
+                "Total chapter word count: 123" % (len(names) + 1, len(names)),
+            ]
+            readme.write_text("\n".join(body) + "\n", encoding="utf-8")
+            self.assertEqual(validate.check_readme(readme, set(names), total_words=123), [])
+
+            reasons = validate.check_readme(readme, set(names), total_words=99)
+            self.assertTrue(
+                any("declares 123 chapter words, actual 99" in r for r in reasons), reasons
+            )
+
+            text = readme.read_text(encoding="utf-8").replace(
+                "#116-the-conceptual-spine", "#999-missing"
+            )
+            readme.write_text(text, encoding="utf-8")
+            reasons = validate.check_readme(readme, set(names), total_words=123)
+            self.assertTrue(
+                any("unresolved fragment" in r and "#999-missing" in r for r in reasons),
+                reasons,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

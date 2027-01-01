@@ -19,6 +19,17 @@ test('renderBook generates the title page and TOC and writes ids on headings', (
   expect(html).toContain('href="#h-1-11-a-section"');
 });
 
+test('renderBook declares the English book language on the root element', () => {
+  const read = () => '# Chapter 1: First chapter\n## 1.1 Section\n';
+  const localMap = new Map([
+    ['01-first-chapter.md', 'ch01'],
+    ['01-first-chapter.md#11-section', 'h-1-11-section'],
+  ]);
+  const { html } = renderBook(chapters, config, localMap, read);
+  expect(html).toContain('<html lang="en">');
+  expect(html).not.toContain('lang="zh-CN"');
+});
+
 test('renderBook injects the mermaid runtime and omits raw mermaid fences', () => {
   const read = () => '# Chapter 1: First chapter\n```mermaid\ngraph TD\n  A[Colon: `code`] --> B\n```\n';
   const { html } = renderBook(chapters, config, anchorMap, read);

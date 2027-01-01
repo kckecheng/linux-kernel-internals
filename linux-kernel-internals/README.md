@@ -88,7 +88,7 @@ Run the whole-book validator from the book directory:
 python tools/validate.py --all
 ```
 
-Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 7.4 tree, and explicit "`symbol` ... defined/declared at `path:line`" anchors are checked against the exact source line — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
+Without a kernel tree the validator performs the structural checks only and prints `source=skipped`. To include the source checks — every cited kernel path and symbol is looked up in a Linux 7.4 tree, and explicit "`symbol` ... defined/declared at `path:line`" anchors are checked against the cited source line, with a three-line tolerance for multi-line declarations and for a kernel-doc block immediately preceding the definition — point `--kernel-root` (or the `KERNEL_ROOT` environment variable; the flag wins when both are set) at one:
 
 ```
 python tools/validate.py --all --kernel-root /path/to/linux
@@ -96,7 +96,7 @@ python tools/validate.py --all --kernel-root /path/to/linux
 
 Adding `--mermaid` also parses every `mermaid` fence with the real Mermaid parser in headless Chrome (requires `bun` or `node` and the optional PDF tooling's dependencies). Source checks cache the kernel symbol index inside the kernel tree, keyed by the tree path and its Makefile version; pass `--no-cache` to rescan when a tree's contents change without a version bump.
 
-Final inventory: 34 root Markdown files (33 chapters plus this README). Total chapter word count: 380,959, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
+Final inventory: 34 root Markdown files (33 chapters plus this README). Total chapter word count: 382,509, measured as whitespace-separated tokens (`str.split()`), which includes Markdown syntax, table pipes, and Mermaid tokens, so it is not a prose-only count.
 
 ## Building the PDF
 
@@ -113,4 +113,4 @@ Then build the book from the repository root:
 bun tools/pdf/build.mjs --root linux-kernel-internals
 ```
 
-This writes `linux-kernel-internals/build/Linux Kernel Internals.pdf` (gitignored) and runs a PyMuPDF self-check on internal links, outline entries, and page count. Mermaid diagrams are rendered to vector graphics as part of the build; if any diagram fails to render, the build aborts. To syntax-check all Mermaid fences beforehand, run `python linux-kernel-internals/tools/validate.py --all --mermaid` (see [Validation](#validation) for full source checks). For all build flags and troubleshooting, see [`tools/pdf/README.md`](../tools/pdf/README.md).
+This writes `linux-kernel-internals/build/Linux Kernel Internals.pdf` (gitignored) and runs a PyMuPDF self-check on internal links, outline entries, and link-target integrity; the build reports the page count (the check only rejects an empty PDF). Mermaid diagrams are rendered to vector graphics as part of the build; if any diagram fails to render, the build aborts. To syntax-check all Mermaid fences beforehand, run `python linux-kernel-internals/tools/validate.py --all --mermaid` (see [Validation](#validation) for full source checks). For all build flags and troubleshooting, see [`tools/pdf/README.md`](../tools/pdf/README.md), the repository-internal tooling guide (written in Chinese for maintainers).

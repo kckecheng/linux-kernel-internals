@@ -68,12 +68,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='PDF 构建后自检')
     parser.add_argument('pdf', help='待检查的 PDF 路径')
     parser.add_argument('manifest', help='章节清单路径')
-    parser.add_argument('--expected-links', type=int, required=True,
-                        help='期望的唯一内部链接目标数（非原始注释数）')
+    parser.add_argument('--expected-links', type=int, default=None,
+                        help='期望的唯一内部链接目标数（非原始注释数）；与 --expected-targets 同时提供时两者都必须成立')
     parser.add_argument('--expected-targets', default=None,
                         help='期望目标集合的 JSON 文件路径；提供时按集合精确比对')
     parser.add_argument('--headings', type=int, default=None, help='期望的最小大纲条目数')
     args = parser.parse_args(argv)
+    if args.expected_links is None and args.expected_targets is None:
+        parser.error('必须提供 --expected-links 或 --expected-targets 之一')
 
     chapter_titles = load_manifest(args.manifest)
 
@@ -138,11 +140,14 @@ def main(argv=None):
                     orphans.append((page_index, name, target))
 
         if expected_targets is not None:
+            if args.expected_links is not None and len(expected_targets) != args.expected_links:
+                fail(f'期望目标数与 --expected-links 不符：集合 {len(expected_targets)} 个，'
+                     f'--expected-links 为 {args.expected_links} 个')
             if actual_targets != expected_targets:
                 missing = sorted(expected_targets - actual_targets)
                 extra = sorted(actual_targets - expected_targets)
                 fail(f'内部链接目标集合不符：缺失 {missing}，多余 {extra}')
-        elif len(actual_targets) != args.expected_links:
+        elif args.expected_links is not None and len(actual_targets) != args.expected_links:
             fail(f'内部链接唯一目标数不符：实际 {len(actual_targets)}，期望 {args.expected_links}'
                  f'（原始注释 {len(internal)} 条，仅作参考）')
         if orphans:
