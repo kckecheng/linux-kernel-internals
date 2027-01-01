@@ -24,4 +24,5 @@ docs/superpowers/
 tools/pdf/build/
 tools/pdf/tests/fixtures/mini-book/build/
 tools/pdf/node_modules/
-build/
+/build/
+linux-kernel-internals/

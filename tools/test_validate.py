@@ -3,10 +3,12 @@
 
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate
@@ -64,6 +66,16 @@ class ValidatorUnitTests(unittest.TestCase):
                 validate._BOOK_META_CACHE = {"title": "T", "covers": covers}
                 with self.assertRaisesRegex(ValueError, "durability label from 'covers'"):
                     validate.durability_label()
+
+    def test_mermaid_checker_resolves_inside_pdf_tooling(self):
+        with mock.patch("validate.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            failures, error = validate.run_mermaid_check([validate.OUTPUT_ROOT / "README.md"])
+        self.assertIsNone(error)
+        self.assertEqual(failures, {})
+        checker = Path(run.call_args.args[0][1])
+        self.assertEqual(checker.name, "check-mermaid.mjs")
+        self.assertTrue(checker.is_file(), checker)
 
     def test_main_rejects_malformed_covers(self):
         with tempfile.TemporaryDirectory() as tmp:

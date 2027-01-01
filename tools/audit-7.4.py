@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BOOK = REPO / "linux-kernel-internals"
+BOOK = REPO
 KERNEL_74 = REPO / "linux-7.4"
 KERNEL_618 = REPO / "linux-6.18"
 BASELINE_FILE = REPO / ".validate-7.4-baseline.txt"
@@ -1262,7 +1262,7 @@ def write_report(report_path, baseline, citations, configs, semantic, characteri
     add("")
     add("## Step 1: Exact validator baseline against 7.4")
     add("")
-    add("Command: `cd linux-kernel-internals && python tools/validate.py --all --kernel-root %s > %s`" % (KERNEL_74.as_posix(), BASELINE_FILE.as_posix()))
+    add("Command: `python tools/validate.py --all --kernel-root %s > %s`" % (KERNEL_74.as_posix(), BASELINE_FILE.as_posix()))
     add("")
     add("Result: exit 1; stamp, durability, config-label, publication, word-count, Mermaid and concept checks pass. Failures are confined to `paths` and `symbols` in %d chapters." % len(all_fail_chapters))
     add("")

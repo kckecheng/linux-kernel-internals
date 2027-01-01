@@ -1056,7 +1056,7 @@ def run_mermaid_check(paths):
     Mermaid parser in headless Chrome; it is opt-in because it needs a
     JavaScript runtime plus the PDF tool's dependencies.
     """
-    checker = SCRIPT_DIR.parent.parent / "tools" / "pdf" / "check-mermaid.mjs"
+    checker = SCRIPT_DIR / "pdf" / "check-mermaid.mjs"
     if not checker.is_file():
         return {}, "mermaid check: checker not found: %s" % checker
     runner = shutil.which("bun") or shutil.which("node")
