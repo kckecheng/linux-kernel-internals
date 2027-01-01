@@ -1,44 +1,43 @@
-# PDF 书稿构建工具
+# PDF Book Build Tooling
 
-把一组 Markdown 章节渲染为带标题页、可点击目录、书内交叉引用与 Mermaid 图的 PDF，并在落盘后用 PyMuPDF 自检。脚本与任何具体书稿解耦：只要提供书稿根目录与章节清单，即可构建另一本书；下文示例命令中的本书路径仅为演示。
+Renders a set of Markdown chapters into a PDF with a title page, clickable table of contents, cross-chapter references, and Mermaid diagrams, then runs a PyMuPDF self-check on the written file. The scripts are decoupled from any specific book: supply a book root directory and a chapter manifest to build another book. The book-specific paths in the examples below are illustrative only.
 
-## 一次性依赖
+## One-time dependencies
 
-- **Bun**：运行构建与测试。
-- **Python 3 + PyMuPDF**：运行自检脚本 `verify.py`（`pip install pymupdf`）。
-- **Google Chrome（稳定版）**：打印模块以 `channel: 'chrome'` 启动本机 Chrome，不随 npm 安装。
+- **Bun**: runs the build and tests.
+- **Python 3 + PyMuPDF**: runs the self-check script `verify.py` (`pip install pymupdf`).
+- **Google Chrome (stable)**: the print module launches the local Chrome installation with `channel: 'chrome'`; it is not installed via npm.
 
-在工具目录执行一次：
+Run once from the tooling directory:
 
 ```bash
 cd tools/pdf
 bun install
 ```
 
-依赖版本固定在 `package.json`，刷新锁文件用 `bun install`，不要手动改动版本号前缀。
+Dependency versions are pinned in `package.json`; refresh the lock file with `bun install` rather than editing version prefixes by hand.
 
-## 命令与参数
+## Command and options
 
 ```bash
 cd tools/pdf
-bun run build.mjs --root <书稿根目录> [选项]
+bun run build.mjs --root <book root> [options]
 ```
 
-| 参数 | 必填 | 说明 |
+| Option | Required | Description |
 | --- | --- | --- |
-| `--root <dir>` | 是 | 书稿根目录，章节文件相对它存放 |
-| `--manifest <path>` | 否 | 章节清单，默认 `<root>/tools/chapters.json` |
-| `--out <path>` | 否 | 输出 PDF，默认 `<root>/build/<title>.pdf` |
-| `--title <str>` | 否 | 书名，默认取 `<root>/tools/book.json` 的 `title`，无该文件时取书稿根目录名 |
-| `--subtitle <str>` | 否 | 副标题，默认取 `<root>/tools/book.json` 的 `subtitle`，缺省时无副标题 |
-| `--covers <str>` | 否 | 封面基线行取值，渲染为 `Covers <str>`；默认取 `<root>/tools/book.json` 的 `covers` |
-| `--headed` | 否 | 使用有头浏览器，便于调试渲染 |
+| `--root <dir>` | Yes | Book root directory; chapter files are stored relative to it |
+| `--manifest <path>` | No | Chapter manifest; defaults to `<root>/tools/chapters.json` |
+| `--out <path>` | No | Output PDF; defaults to `<root>/build/<title>.pdf` |
+| `--title <str>` | No | Book title; defaults to `title` in `<root>/tools/book.json`, or the book root directory name if that file is absent |
+| `--subtitle <str>` | No | Subtitle; defaults to `subtitle` in `<root>/tools/book.json`, or none |
+| `--covers <str>` | No | Baseline line shown on the cover as `Covers <str>`; defaults to `covers` in `<root>/tools/book.json` |
 
-书名、副标题与封面基线取值优先级：命令行参数 > `<root>/tools/book.json` > `book.config.json` > 默认值。生成物写入 `<root>/build/`，已由 `.gitignore` 排除，不纳入版本控制。
+Precedence for title, subtitle, and cover baseline: command-line options > `<root>/tools/book.json` > `book.config.json` > defaults. Output is written under `<root>/build/`, which is excluded by `.gitignore` and not version-controlled.
 
-### 书稿元数据 `tools/book.json`
+### Book metadata: `tools/book.json`
 
-书稿可在 `<root>/tools/book.json` 放置元数据，作为书名、副标题与基线行的默认来源：
+A book may place metadata in `<root>/tools/book.json` as the default source for its title, subtitle, and baseline line:
 
 ```json
 {
@@ -48,9 +47,9 @@ bun run build.mjs --root <书稿根目录> [选项]
 }
 ```
 
-`title` 与 `covers` 为必填非空字符串，`subtitle` 可选。缺少必填字段或解析失败时构建报错并指明文件；没有该文件时退回旧默认值（书名取书稿根目录名）。默认产物为 `<root>/build/<title>.pdf`，文件名不带版本号。
+`title` and `covers` are required non-empty strings; `subtitle` is optional. A missing required field or a parse error aborts the build and names the file. Without this file the legacy defaults apply (title taken from the book root directory name). The default output is `<root>/build/<title>.pdf`, with no version suffix in the filename.
 
-### 本书示例
+### Example for this book
 
 ```bash
 cd tools/pdf
@@ -58,23 +57,23 @@ python ../../linux-kernel-internals/tools/validate.py --all --mermaid --kernel-r
 bun run build.mjs --root ../../linux-kernel-internals
 ```
 
-只传 `--root` 即可：书名、副标题与封面基线均来自 `<root>/tools/book.json`，产物为 `linux-kernel-internals/build/Linux Kernel Internals.pdf`。
+Passing only `--root` is sufficient: title, subtitle, and cover baseline all come from `<root>/tools/book.json`, and the output is `linux-kernel-internals/build/Linux Kernel Internals.pdf`.
 
-可从任意目录调用，只要 `--root`、`--manifest`、`--out` 指向正确位置；默认路径均相对 `--root` 解析。
+The entry point can be invoked from any directory as long as `--root`, `--manifest`, and `--out` resolve correctly; all default paths are resolved relative to `--root`.
 
-### 独立的 Mermaid 语法检查
+### Standalone Mermaid syntax check
 
-`check-mermaid.mjs` 提取 Markdown 中的 ```mermaid 围栏，用本机 Chrome 里的 `mermaid.parse()` 逐块解析原始源码（不做任何规范化）：
+`check-mermaid.mjs` extracts ```` ```mermaid ```` fenced blocks from Markdown and parses each raw source with `mermaid.parse()` in local Chrome (with no normalization):
 
 ```bash
 bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
 ```
 
-退出码 0 表示全部围栏可被 Mermaid 13 解析；失败时按 `FAIL <文件>:<行号>: <错误>` 逐条输出并以 1 退出。`validate.py --all --mermaid` 与单章 `validate.py --mermaid <章节>` 内部调用同一检查。
+Exit code 0 means every fence parses under Mermaid 13; on failure it prints one `FAIL <file>:<line>: <error>` line per problem and exits 1. Both `validate.py --all --mermaid` and single-chapter `validate.py --mermaid <chapter>` invoke the same check internally.
 
-## 章节清单格式
+## Chapter manifest format
 
-`chapters.json` 是非空 JSON 数组，每项字段如下：
+`chapters.json` is a non-empty JSON array whose entries have the following fields:
 
 ```json
 [
@@ -82,52 +81,52 @@ bun tools/pdf/check-mermaid.mjs linux-kernel-internals/*.md
 ]
 ```
 
-- `number`：整数，必须唯一且递增；决定章锚点 `ch<NN>`。
-- `file`：相对书稿根目录的章节文件路径。
-- `title`：必须与源 H1 去掉 `Chapter N:`（兼容冒号与破折号）后的文本完全一致。
-- `part`：所属部分名称，用于目录分组。
+- `number`: integer, unique and strictly increasing; determines the chapter anchor `ch<NN>`.
+- `file`: chapter file path relative to the book root.
+- `title`: must match the source H1 text exactly after the `Chapter N:` prefix is removed (both colon and dash variants are accepted).
+- `part`: part name used for grouping in the table of contents.
 
-小节标题（`##`）进入目录并获得 `h-<N>-<slug>` 锚点；`###`、`####` 仅获得锚点。书内 `.md` 相对链接（可带 `#片段`）会被改写为 PDF 内部锚点；围栏代码块与行内代码中的链接原样保留。
+Section headings (`##`) enter the table of contents and receive `h-<N>-<slug>` anchors; `###` and `####` receive anchors only. Relative `.md` links inside the book (optionally carrying `#fragment`) are rewritten to PDF internal anchors; links inside fenced code blocks and inline code are left untouched.
 
-### Mermaid 源码规范化（仅内存）
+### Mermaid source normalization (in memory only)
 
-书稿源文件现已全部是 Mermaid 13 可直接解析的合法写法（由 `check-mermaid.mjs` 验证）；渲染阶段仍保留下面的内存规范化作为历史稿件的容错，**不回写源 Markdown**：
+All book source files are now valid Mermaid 13 syntax directly (verified by `check-mermaid.mjs`). The render stage still applies the following in-memory normalization as a fallback for older drafts; **source Markdown is never rewritten**:
 
-- `sequenceDiagram` 的消息行/注释行：把冒号之后说明文本里的分号 `;` 换成逗号 `,`（分号会被 Mermaid 当作语句分隔符，导致「Expected an arrow」错误）。只改消息/注释行冒号后的文本，其余分号（例如 flowchart 的 `classDef off stroke-dasharray: 5 5;`）原样保留。
-- 点号边标签 `|"." or ".."|` 换成文字标签 `|dot or dotdot|`，避免带引号标签的解析错误。
+- `sequenceDiagram` message and note lines: replace semicolons `;` in the description text after the colon with commas `,` (Mermaid treats `;` as a statement separator and reports "Expected an arrow"). Only the text after the colon on message/note lines is changed; other semicolons (such as `classDef off stroke-dasharray: 5 5;` in flowcharts) are preserved.
+- Dot edge labels `|"." or ".."|` are replaced with the text label `|dot or dotdot|` to avoid quoted-label parse errors.
 
-该规范化由 `src/render.mjs` 的 `normalizeMermaidSource()` 完成，仅在 mermaid 围栏转为 `<div class="mermaid">` 时生效；源文件与清单不受影响。
+This normalization lives in `normalizeMermaidSource()` in `src/render.mjs` and applies only when a ```` ```mermaid ```` fence is turned into a `<div class="mermaid">` element; source files and the manifest are unaffected.
 
-### 自检不变式
+### Self-check invariant
 
-`verify.py` 以**唯一内部链接目标集合**为判断依据，而非原始链接注释数：Chrome 会把跨行的同一链接拆成多条注释，原始注释数与渲染端 `href="#..."` 的实例数不一致。入口把渲染结果的唯一目标列表写入临时 JSON，经 `--expected-targets` 显式传给 `verify.py` 做集合精确比对；不传集合时退化为比对唯一目标数。`--expected-links` 语义为「唯一目标数」，原始注释数仅作信息打印。每条链接仍做目标有效性（孤立链接）检查。
+`verify.py` judges **the exact set of unique internal link targets**, not the raw link-annotation count: Chrome splits a single wrapping link into multiple annotations, so the raw annotation count does not match the number of `href="#..."` instances on the render side. The entry point writes the unique target list from the render result to a temporary JSON file and passes it explicitly via `--expected-targets` to `verify.py` for exact set comparison; without that set, the check falls back to comparing the number of unique targets. `--expected-links` means "number of unique targets"; the raw annotation count is printed for information only. Every link is still checked for target validity (orphan links).
 
-## 复用方式
+## Reusing the tooling
 
-1. 准备书稿目录，按清单格式写好 `tools/chapters.json` 与章节 Markdown。
-2. 运行上面的构建命令，按需传 `--root`、`--title`、`--out`。
-3. 入口自动完成：解析配置 → 载入清单 → 建立锚点 → 渲染 → Chrome 打印 → `verify.py` 自检；成功打印「构建完成: <路径>」。
+1. Prepare a book directory with `tools/chapters.json` and chapter Markdown in the manifest format.
+2. Run the build command above, passing `--root`, `--title`, `--out` as needed.
+3. The entry point handles configuration parsing → manifest loading → anchor mapping → rendering → Chrome printing → `verify.py` self-check; on success it prints the output path.
 
-`tools/pdf/tests/fixtures/mini-book/` 是最小复用样例，端到端测试用它验证完整链路（含 `.md` 交叉引用与 Mermaid 图）。
+`tools/pdf/tests/fixtures/mini-book/` is a minimal reuse example; the end-to-end test uses it to exercise the full pipeline (including `.md` cross-references and Mermaid diagrams).
 
-## 自检失败排查顺序
+## Troubleshooting self-check failures
 
-自检失败时产物会被删除，请先按以下顺序定位：
+On failure the output PDF is deleted. Diagnose in this order:
 
-1. 阅读 stderr 的中文提示，确认是「链接数不符」「缺章」「大纲不足」还是「孤立链接」。
-2. 核对清单 `title` 与每章 H1 是否一致、章节文件是否存在、编号是否唯一递增。
-3. 核对 `.md` 交叉引用目标是否存在；改写失败会报出「源文件:行号」与原始目标。
-4. 若为「Mermaid 渲染失败」，检查对应 `mermaid` 围栏语法；打印阶段会显式报错。
-5. 手动复跑自检并对比唯一目标数：
-   `python verify.py <pdf> <manifest> --expected-links <n> --headings <count>`；
-   若提示「目标集合不符」，用 `--expected-targets <targets.json>` 传入渲染端提取的唯一目标列表做精确比对。
-6. 确认本机已安装 Google Chrome 与 PyMuPDF；必要时用 `--headed` 观察浏览器渲染。
+1. Read the stderr messages, and determine whether the failure is a link-count mismatch, a missing chapter, an insufficient outline, or an orphan link.
+2. Check that each manifest `title` matches the chapter's H1, that chapter files exist, and that numbers are unique and strictly increasing.
+3. Check that `.md` cross-reference targets exist; a rewrite failure reports `<source file>:<line>` and the original target.
+4. For a Mermaid rendering failure, inspect the syntax of the corresponding ```` ```mermaid ```` fence; the print stage reports this explicitly.
+5. Re-run the self-check manually and compare unique target counts:
+   `python verify.py <pdf> <manifest> --expected-links <n> --headings <count>`;
+   if it reports a target-set mismatch, pass the unique target list extracted on the render side with `--expected-targets <targets.json>` for exact comparison.
+6. Confirm that Google Chrome and PyMuPDF are installed locally; use `--headed` to observe browser rendering if needed.
 
-## 测试
+## Tests
 
 ```bash
 cd tools/pdf
 bun test
 ```
 
-端到端测试会真实构建 mini-book 的 PDF，并独立运行 `verify.py` 复核。
+The end-to-end test builds the mini-book PDF for real and independently runs `verify.py` to double-check it.
